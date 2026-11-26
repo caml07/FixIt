@@ -1,11 +1,13 @@
 # FixIt — CONTEXT
 
-> Ultima revision: 18 de noviembre de 2026 (America/Managua).
+> Ultima revision: 25 de noviembre de 2026 (America/Managua).
 > Documento de continuidad para el equipo y asistentes que retomen el repositorio.
 > El estado verificable y los cambios aprobados por el equipo están en los
 > documentos enlazados. Este archivo **no aprueba gates ni ADR por sí mismo**.
 
-**Actualización prioritaria 18 nov 2026:** este estado **prevalece sobre las notas históricas del 11–15 nov que aparecen más abajo**. Rina y el usuario acordaron formulario de ticket con hora automática, **tag como categoría IT existente**, descripción breve, fotos/video, **urgencia sugerida por Reporter** y **prioridad oficial fijada manualmente por Support Agent asignado/Admin**; IA futura. «Luz» fue solo ejemplo, no amplía a instalaciones. La especificación anterior de una foto de 5 MB ya no representa el objetivo. Usuario reservó **Chat + React para sí**; Valeria/Tickets y Rina/Auth son propuestas por confirmar. Se eligió **etapa híbrida de desarrollo**: servicios/NATS locales en contenedores y PostgreSQL RDS/Mongo Atlas cuando el acceso privado, créditos/costo y autorización existan, con fallback de DB totalmente local. **No se crearon recursos Cloud** y hosting final Fargate/EC2 no está decidido. Ver [015](docs/015.Hybrid-Development.md), [016](docs/016.CI-Team-Workflow.md) y [G1](docs/010.G1-Contracts.md). El contexto legado siguiente documenta la evolución, no revierte estas decisiones.
+**Actualización prioritaria 26 nov 2026:** este estado **prevalece sobre las notas históricas del 11–18 nov que aparecen más abajo**. Rina y el usuario acordaron formulario de ticket con hora automática, Subject, **tag como categoría IT existente**, descripción breve, **urgencia Reporter** y **prioridad oficial manual de Support Agent asignado/Admin**. El usuario aprobó las escalas (`LOW/NORMAL/HIGH`; `P1_CRITICAL/P2_HIGH/P3_NORMAL/P4_LOW`), prioridad inicialmente `NULL` y requerida antes de `IN_PROGRESS`, y evidencia opcional (5 archivos, máximo 2 videos; imágenes 5 MiB, MP4 25 MiB, total 50 MiB por ticket). Storage local usa filesystem privado; S3 privado queda para Cloud autorizado. La baseline Contract-First **0.2.0 está congelada por el usuario para implementación**: checks estructurales, Redocly, Prisma validate, smoke SQL PostgreSQL 17, migrate deploy/status y migrate diff vacío pasan. La revisión técnica de Valeria/Rina queda pendiente; no hay implementación ni G1 PASS, y el commit de esta baseline aún requiere autorización antes de controladores. IA futura. «Luz» fue solo ejemplo, no amplía a instalaciones. Usuario tiene **Chat + React** como responsabilidad confirmada; Valeria/Tickets y Rina/Auth siguen siendo propuestas pendientes de aceptación. Se mantiene la etapa híbrida y no hay recursos Cloud creados. Ver [015](docs/015.Hybrid-Development.md), [016](docs/016.CI-Team-Workflow.md) y [G1](docs/010.G1-Contracts.md). El contexto legado siguiente documenta la evolución, no revierte estas decisiones.
+
+**Actualización UI/UX (25 nov 2026):** el usuario eligió dirección visual **B** (descrita en la sesión como *Campus / Warm*), prioridad equivalente para desktop y mobile, e interfaz en inglés. El brief [.impeccable/surfaces/fixit-workspace.md](.impeccable/surfaces/fixit-workspace.md) quedó **aprobado como base de UX/UI para la interfaz funcional**. El usuario confirmó documentar los recorridos en [017.UI-Flows](docs/017.UI-Flows.md), con diagramas Mermaid de autenticación, Reporter, Support Inbox, Ticket Detail, Admin y ciclo de vida. El Support Inbox usa pestañas **Available / Assigned to me**; Activity queda separado de Chat; Location y Equipment viven en **Additional details (optional)** colapsable. La fuente de verdad de producto para Impeccable es [PRODUCT.md](PRODUCT.md). **No hay frontend implementado ni tokens visuales finales**. Urgency/priority y foto/video están en la baseline 0.2.0 congelada; falta commit y revisión técnica del equipo.
 
 ## Qué es FixIt
 
@@ -18,7 +20,7 @@ Se busca reutilizar una sola solución para Web Development II y Cloud &
 Internet Computing, con posible alineación adicional a Software Engineering II.
 No ampliar el alcance a mantenimiento de instalaciones, IA, SLA ni funciones
 accesorias. **Fotos y/o video opcionales** estan previstos como evidencia
-del ticket; cantidades y límites aún no están ratificados. Ver [Product](docs/001.Product.md),
+del ticket; los límites aprobados el 26 nov están en [Requirements](docs/002.Requirements.md). Ver [Product](docs/001.Product.md),
 [Requirements](docs/002.Requirements.md) y
 [Delivery](docs/005.Delivery.md).
 
@@ -95,15 +97,15 @@ contratos, datos y eventos queda pendiente. Consultar
   validaran por su cuenta Software Engineering II** con su profesor; no
   bloquear Web II/Cloud por ese curso ni asumir que sus cambios de rubrica
   se aplican al producto general sin acuerdo de los tres.
-- **Ajuste MVP del PDF original (11 nov):** el usuario quiere
-  **fotografia de evidencia en ticket**, operaciones principales de
-  ticket, **estados auditados** y **notificaciones dentro de la app**.
-  Se propone una foto **opcional** JPG/PNG/WebP max. 5 MB por ticket,
-  almacenada privadamente con permisos por ticket; el detalle se
-  revisara con el equipo. Reporter puede editar ticket propio en
-  OPEN; avisos de creacion, asignacion, estado y mensajes a destinatarios
-  autorizados via JetStream/Socket.IO. **No afecta el token opaco de Auth,
-  no reintroduce IA ni exige S3 para fotos**, sin push ni email en MVP.
+- **Ajuste MVP del PDF original (11 nov; actualizado 26 nov):** evidencia
+  opcional de hasta 5 archivos por ticket (máximo 2 videos), JPEG/PNG/WebP
+  hasta 5 MiB por imagen, MP4 hasta 25 MiB por video y 50 MiB combinados.
+  Los bytes viven en filesystem privado local o S3 privado cuando Cloud
+  esté autorizado; PostgreSQL conserva metadata/checksum/clave privada.
+  Reporter puede editar ticket propio en OPEN; avisos de creación,
+  asignación, estado y mensajes a destinatarios autorizados via
+  JetStream/Socket.IO. No afecta el token opaco de Auth ni reintroduce IA,
+  push o email en el MVP.
 - No ejecutar despliegues de AWS ni modificar el plan de cuenta, costos o
   permisos sin autorización explícita.
 
@@ -155,7 +157,7 @@ Prisma ORM para la unica PostgreSQL con esquemas `auth` y `tickets`,
 clientes y cuentas SQL de runtime separados; **Mongoose** para
 MongoDB de Chat (`messages`, dedupe/inbox). El ER conceptual
 de [G1](docs/010.G1-Contracts.md) ahora incluye
-`tickets.ticket_attachments` para metadata de foto privada. Son
+`tickets.ticket_attachments` para metadata de múltiples evidencias privadas. Son
 **candidatos**; existen [schema Prisma y SQL inicial en borrador](docs/database/README.md),
 sin aplicar ni validar en PostgreSQL. Ver decision [A-16](docs/006.Decisions.md).
 
@@ -283,7 +285,7 @@ en el host final, seguridad exhaustiva, pruebas prolongadas ni AWS real.
 | Gate | Estado honesto | ¿Qué impide PASS? |
 | --- | --- | --- |
 | G0 · Alcance/academia | **PARCIAL; nueva rubrica COP3851 recibida** | Single-tenant Keiser sin `tenant_id` confirmado por usuario; Felix aun debe confirmar encaje IT Help Desk y si exige columna literal, mas fechas/entregables |
-| G1 · Diseño | **DIVISION DE SERVICIOS RESPALDADA; NO PASS** | Ratificar contratos/datos, validar borradores OpenAPI/Prisma/SQL y **commitear antes de controladores** tras permiso |
+| G1 · Diseño | **BASELINE 0.2.0 CONGELADA POR USUARIO; NO PASS** | Commit autorizado de OpenAPI/Prisma/SQL antes de controladores; revisión técnica de Valeria/Rina pendiente; completar pruebas de servicio |
 | G2 · Capacidad/Cloud | **EVIDENCIA PARCIAL; APLAZADO** | Carga prolongada, EC2/T3, costos, backup/restore y producto real |
 | G3 · Seguridad/consistencia | **B2 A SELECCIONADA POR USUARIO; RED TEAM PENDIENTE** | CSRF/Origin/Strict, eventos, carreras, BOLA/SQL/NoSQL/CORS/rate-limit y tests del producto |
 | G4 · Implementación | **SIN CODIGO DE APLICACION EN `dev`** | Prototipo Auth separado; implementar Tickets/Chat/UI, Red Team, Compose/Cloud y defensa en vivo. G4 no PASS |
