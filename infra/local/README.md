@@ -241,7 +241,57 @@ salud y permisos con el runtime original. Si hay fallo parcial, inventariar
 nombres/IDs antes de continuar, no hacer reset, prune ni rm -v.
 Los certificados siguen sujetos a su caducidad original.
 
-Los backups de recovery siguen separados. Falta implementar el procedimiento
-recurrente para respaldar el demo ya migrado y probar restore de futuras
+Los backups de recovery siguen separados. El procedimiento recurrente para
+el demo migrado se describe abajo. Sigue pendiente restore integral de nuevas
 generaciones, cifrado/off-host y política de revocación post-restore. Esta
 migración no certifica RPO/RTO ni cierre formal de G2/G3.
+
+## Perfil verification: carga y seguridad
+
+Aislado en 11443, `fixit-verification-*`, cinco volúmenes nombrados, diez
+cuentas ficticias y límites CPU/RAM. Crear solo si no existe:
+
+```sh
+podman build --pull=never -t localhost/fixit-verification-chat services/chat
+FIXIT_LOCAL_PROFILE=verification sh infra/local/start.sh
+export FIXIT_LOCAL_PROFILE=verification
+export FIXIT_LOCAL_STATE="$PWD/.gate2-work/verification/runtime"
+export NODE_EXTRA_CA_CERTS="$FIXIT_LOCAL_STATE/certs/ca.crt"
+export FIXIT_CHROMIUM_PATH=/usr/bin/thorium-browser-avx2
+node infra/local/browser-smoke.mjs
+node infra/local/red-team-smoke.mjs
+node infra/local/verification-load.mjs
+node infra/local/verification-gateway.mjs
+sh infra/local/rate-limit-smoke.sh
+```
+
+El perfil existente se reanuda iniciando postgres, mongo, nats, auth,
+tickets, chat, nginx (en ese orden), comprobando salud y vigencia de TLS.
+Nunca rerun start.sh contra recursos existentes. Los smokes crean tickets
+sintéticos, mensajes y sesiones únicamente en verification; gateway detiene
+y reanuda Tickets de ese perfil. Las pruebas de carga guardan métricas sin
+secretos; no son pruebas de saturación. Detener en orden inverso al terminar,
+conservando volúmenes. Este perfil quedó detenido el 29 nov.
+
+## Backup frío recurrente del demo migrado
+
+Con los siete contenedores detenidos limpiamente, sin otros operadores
+arrancando el stack ni cambiando archivos, usar un ID único:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 infra/local/persistent-backup.py backup demo demo-YYYYMMDD-NN
+PYTHONDONTWRITEBYTECODE=1 python3 infra/local/persistent-backup.py verify demo demo-YYYYMMDD-NN
+```
+
+Para verification, sustituir perfil e ID por verification y
+verification-YYYYMMDD-NN. La herramienta falla si hay contenedores activos,
+montajes incorrectos, volumen compartido, backup existente o tar inválido.
+No detiene, inicia, elimina ni resetea datos; el lock coordina solo instancias
+del comando, no otros operadores. Guarda cinco TAR de datos, runtime.tar y
+deployment.tar (config NGINX y bundle exacto presente en disco), manifest con
+IDs de contenedor/imagen y checksums. La revisión Git es la del árbol al
+exportar, no certifica procedencia de cada imagen. Secretos/TLS quedan
+privados en el archivo; nunca publicar. Retención manual y sin scheduler:
+ejecutar al finalizar una sesión con cambios. Cifrado/off-host y restore
+integral del formato nuevo pendientes; no confundir con el restore anterior.
+Resultados del 29 nov en [019](../../docs/019.Local-Verification.md).
