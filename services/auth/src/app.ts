@@ -36,6 +36,7 @@ const loginInput = z.strictObject({ email: z.email(), password: z.string().min(1
 const activationInput = z.strictObject({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(15),
+  confirmPassword: z.string().min(15),
 });
 const createInput = z.strictObject({
   email: z.email(),
@@ -293,18 +294,24 @@ export function createAuthApp(options: Options) {
     res.status(204).end();
   });
 
-  app.post("/api/v1/auth/password/activate", async (req, res, next) => {
+  app.post(["/api/v1/auth/password/activate", "/api/v1/auth/password/change"], async (req, res, next) => {
     const session = await signedIn(req, res);
     if (!session || !mutatingRequest(req, res, session)) return;
-    if (session.scope !== "PASSWORD_CHANGE_ONLY") {
-      return sendError(res, 403, "FORBIDDEN", "Se requiere una sesión de activación.");
+    const activating = req.path === "/api/v1/auth/password/activate" || req.path === "/api/v1/auth/password/activate/";
+    if (session.scope !== (activating ? "PASSWORD_CHANGE_ONLY" : "FULL")) {
+      return sendError(res, 403, "FORBIDDEN", "Tipo de sesión no permitido.");
     }
     res.locals.activationSession = session;
+    res.locals.activating = activating;
     next();
   }, activationLimiter, async (req, res) => {
     const session: Session = res.locals.activationSession;
+    const activating: boolean = res.locals.activating;
     const parsed = activationInput.safeParse(req.body);
     if (!parsed.success) return sendError(res, 422, "INVALID_INPUT", "Contraseña inválida.");
+    if (parsed.data.newPassword !== parsed.data.confirmPassword) {
+      return sendError(res, 422, "INVALID_INPUT", "Las contraseñas nuevas no coinciden.");
+    }
     const reason = passwordError(parsed.data.newPassword, options.passwordBlocklist);
     if (reason) return sendError(res, 422, "WEAK_PASSWORD", reason);
     const currentOk = await argon2.verify(session.user.passwordHash, cleanPassword(parsed.data.currentPassword));
@@ -317,15 +324,16 @@ export function createAuthApp(options: Options) {
     const updated = await database.$transaction(async (tx) => {
       const result = await tx.user.updateMany({
         where: {
-          id: session.user.id, accountStatus: "PENDING_PASSWORD_CHANGE",
-          passwordHash: session.user.passwordHash, temporaryExpiresAt: { gt: now },
+          id: session.user.id, accountStatus: activating ? "PENDING_PASSWORD_CHANGE" : "ACTIVE",
+          passwordHash: session.user.passwordHash,
+          ...(activating ? { temporaryExpiresAt: { gt: now } } : {}),
         },
         data: { accountStatus: "ACTIVE", passwordHash: hashed, temporaryExpiresAt: null, updatedAt: now },
       });
       if (result.count !== 1) return false;
       await tx.session.updateMany({ where: { userId: session.user.id, revokedAt: null }, data: { revokedAt: now } });
       await tx.accountAudit.create({
-        data: { subjectUserId: session.user.id, actorUserId: session.user.id, action: "PASSWORD_ACTIVATED" },
+        data: { subjectUserId: session.user.id, actorUserId: session.user.id, action: activating ? "PASSWORD_ACTIVATED" : "PASSWORD_CHANGED" },
       });
       return true;
     });

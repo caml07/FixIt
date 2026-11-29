@@ -168,6 +168,7 @@ instaladas; no se ha preparado como probe de imagen de produccion.
 
 - Sesiones opacas con revocacion y timeout absoluto e inactividad persistida
   en `auth.sessions.last_seen_at`; introspeccion acepta solo sesiones FULL.
+- Contrato 0.6.0 en local-integration: `/api/v1/auth/password/change` permite a una cuenta ACTIVE con sesion FULL (incluido Admin) cambiar su propia contraseña. `/password/activate` exige sesion provisional. Ambos requieren `currentPassword`, `newPassword` y `confirmPassword` idéntica a la nueva, CSRF y Origin válido, política Argon2id/blocklist, y comparten la cuota por usuario. El cambio transaccional revoca todas las sesiones y elimina la cookie; el cambio personal audita `PASSWORD_CHANGED` (migración 20261129000100). La confirmación es obligatoria y requiere actualizar clientes antiguos. La cuenta Admin continúa protegida de reset/desactivación por terceros. Revisión de Rina pendiente.
 - La activacion limita a 20 intentos por cuenta en 15 minutos, despues de
   autenticar la sesion provisional y validar CSRF. Los limitadores son en
   memoria; aun requieren revision para multiples replicas y proxy de confianza.

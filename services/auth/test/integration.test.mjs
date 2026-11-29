@@ -184,22 +184,31 @@ test("G4 Auth: real PostgreSQL sessions, CSRF, Admin lifecycle and revocation", 
     assert.equal((await request("/api/v1/admin/users", { cookie: temporaryCookie })).response.status, 403);
     const blockedPassword = await request("/api/v1/auth/password/activate", {
       method: "POST", cookie: temporaryCookie, csrf: temporaryCsrf,
-      body: { currentPassword: firstTemporary, newPassword: "blocked integration password" },
+      body: { currentPassword: firstTemporary, newPassword: "blocked integration password", confirmPassword: "blocked integration password" },
     });
     assert.equal(blockedPassword.response.status, 422);
     assert.equal(blockedPassword.data.error.code, "WEAK_PASSWORD");
     if (corpusEntry) {
       const blockedCorpusPassword = await request("/api/v1/auth/password/activate", {
         method: "POST", cookie: temporaryCookie, csrf: temporaryCsrf,
-        body: { currentPassword: firstTemporary, newPassword: corpusEntry },
+        body: { currentPassword: firstTemporary, newPassword: corpusEntry, confirmPassword: corpusEntry },
       });
       assert.equal(blockedCorpusPassword.response.status, 422);
       assert.equal(blockedCorpusPassword.data.error.code, "WEAK_PASSWORD");
     }
     const newTeacherPassword = randomBytes(32).toString("base64url");
+    const mismatch = await request("/api/v1/auth/password/activate", {
+      method: "POST", cookie: temporaryCookie, csrf: temporaryCsrf,
+      body: { currentPassword: firstTemporary, newPassword: newTeacherPassword, confirmPassword: randomUUID() },
+    });
+    assert.equal(mismatch.response.status, 422);
+    assert.equal((await request("/api/v1/auth/password/change", {
+      method: "POST", cookie: temporaryCookie, csrf: temporaryCsrf,
+      body: { currentPassword: firstTemporary, newPassword: newTeacherPassword, confirmPassword: newTeacherPassword },
+    })).response.status, 403);
     const activation = await request("/api/v1/auth/password/activate", {
       method: "POST", cookie: temporaryCookie, csrf: temporaryCsrf,
-      body: { currentPassword: firstTemporary, newPassword: newTeacherPassword },
+      body: { currentPassword: firstTemporary, newPassword: newTeacherPassword, confirmPassword: newTeacherPassword },
     });
     assert.equal(activation.response.status, 204);
     assert.equal((await request("/api/v1/auth/me", { cookie: temporaryCookie })).response.status, 401);
@@ -299,7 +308,7 @@ test("G4 Auth: real PostgreSQL sessions, CSRF, Admin lifecycle and revocation", 
     const passwordAfterReset = randomBytes(32).toString("base64url");
     assert.equal((await request("/api/v1/auth/password/activate", {
       method: "POST", cookie: resetLogin.cookie, csrf: resetCsrf,
-      body: { currentPassword: resetTemporary, newPassword: passwordAfterReset },
+      body: { currentPassword: resetTemporary, newPassword: passwordAfterReset, confirmPassword: passwordAfterReset },
     })).response.status, 204);
     resumeLogin();
     const staleLogin = await concurrentLogin;
@@ -350,7 +359,7 @@ test("G4 Auth: real PostgreSQL sessions, CSRF, Admin lifecycle and revocation", 
     const nextPassword = randomBytes(32).toString("base64url");
     assert.equal((await request("/api/v1/auth/password/activate", {
       method: "POST", cookie: reactivatedLogin.cookie, csrf: reactivatedCsrf,
-      body: { currentPassword: newTemporary, newPassword: nextPassword },
+      body: { currentPassword: newTemporary, newPassword: nextPassword, confirmPassword: nextPassword },
     })).response.status, 204);
     const fullAfterReactivation = await login(teacherEmail, nextPassword);
     assert.equal(fullAfterReactivation.response.status, 200);
@@ -396,7 +405,7 @@ test("G4 Auth: real PostgreSQL sessions, CSRF, Admin lifecycle and revocation", 
     for (let i = 0; i < 21; i++) {
       const attempt = await request("/api/v1/auth/password/activate", {
         method: "POST", cookie: retryLogin.cookie, csrf: retryCsrf,
-        body: { currentPassword: "invalid", newPassword: "short" },
+        body: { currentPassword: "invalid", newPassword: "short", confirmPassword: "short" },
       });
       assert.equal(attempt.response.status, i < 20 ? 422 : 429);
     }
@@ -419,6 +428,19 @@ test("G4 Auth: real PostgreSQL sessions, CSRF, Admin lifecycle and revocation", 
       assert.equal(retry.status, 401);
     }
     assert.equal(limited, true, "IP spoofing must not bypass login rate limiting");
+    const secondAdmin = await login(admin.email, adminPassword);
+    assert.equal(secondAdmin.response.status, 200);
+    const changedPassword = randomBytes(32).toString("base64url");
+    const changeBody = { currentPassword: adminPassword, newPassword: changedPassword, confirmPassword: changedPassword };
+    const change = (body, token = adminCsrf) => request("/api/v1/auth/password/change", { method: "POST", cookie: adminCookie, csrf: token, body });
+    assert.equal((await change(changeBody, "invalid")).response.status, 403);
+    assert.equal((await change({ ...changeBody, confirmPassword: randomUUID() })).response.status, 422);
+    assert.equal((await change({ ...changeBody, currentPassword: randomUUID() })).response.status, 403);
+    assert.equal((await change(changeBody)).response.status, 204);
+    for (const cookie of [adminCookie, secondAdmin.cookie]) assert.equal((await request("/api/v1/auth/me", { cookie })).response.status, 401);
+    assert.equal((await login(admin.email, adminPassword)).response.status, 401);
+    assert.equal((await login(admin.email, changedPassword)).response.status, 200);
+    assert.equal(await db.accountAudit.count({ where: { subjectUserId: admin.id, action: "PASSWORD_CHANGED" } }), 1);
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());

@@ -95,7 +95,7 @@ test("the real Auth process exposes protected readiness with PostgreSQL", { time
     for (let attempt = 0; attempt < 5; attempt++) {
       const response = await fetch(`${base}/api/v1/auth/password/activate`, { method: "POST", headers: {
         Origin: "https://fixit.example.invalid", Cookie: provisionalCookie, "Content-Type": "application/json", "X-CSRF-Token": csrf },
-      body: JSON.stringify({ currentPassword: "invalid", newPassword: "short" }) });
+      body: JSON.stringify({ currentPassword: "invalid", newPassword: "short", confirmPassword: "short" }) });
       assert.equal(response.status, attempt < 4 ? 422 : 429);
     }
   } finally {

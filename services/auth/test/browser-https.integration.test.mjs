@@ -45,7 +45,7 @@ test("browser activates an account and uses a secure session through local HTTPS
         const csrfResponse = await send('/api/v1/auth/csrf');
         const csrf = (await csrfResponse.json()).data.csrfToken;
         const cookieHidden = !document.cookie.includes('__Host-fixit_session');
-        const activationBody = JSON.stringify(${JSON.stringify({ currentPassword: password, newPassword })});
+        const activationBody = JSON.stringify(${JSON.stringify({ currentPassword: password, newPassword, confirmPassword: newPassword })});
         const denied = await send('/api/v1/auth/password/activate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: activationBody });
         const activation = await send('/api/v1/auth/password/activate', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: activationBody });
         const afterActivation = await send('/api/v1/auth/me');
