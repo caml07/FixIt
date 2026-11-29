@@ -1,0 +1,551 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "FixIt proposed private runtime network preflight. No tasks, databases, NAT, or external providers are created.",
+  "Parameters": {
+    "FoundationStack": {
+      "Type": "String",
+      "Default": "fixit-foundation",
+      "Description": "Existing reviewed foundation stack"
+    }
+  },
+  "Resources": {
+    "EdgeSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "FixIt Edge private workload",
+        "VpcId": {
+          "Fn::ImportValue": {
+            "Fn::Sub": "${FoundationStack}-VpcId"
+          }
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0",
+            "Description": "TLS egress for registry logs and approved endpoints"
+          },
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 7844,
+            "ToPort": 7844,
+            "CidrIp": "0.0.0.0/0",
+            "Description": "Outbound Cloudflare Tunnel transport - review before use"
+          },
+          {
+            "IpProtocol": "udp",
+            "FromPort": 7844,
+            "ToPort": 7844,
+            "CidrIp": "0.0.0.0/0",
+            "Description": "Outbound Cloudflare Tunnel transport - review before use"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-edge"
+            }
+          }
+        ]
+      }
+    },
+    "AuthSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "FixIt Auth private workload",
+        "VpcId": {
+          "Fn::ImportValue": {
+            "Fn::Sub": "${FoundationStack}-VpcId"
+          }
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0",
+            "Description": "TLS egress for registry logs and approved endpoints"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-auth"
+            }
+          }
+        ]
+      }
+    },
+    "TicketsSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "FixIt Tickets private workload",
+        "VpcId": {
+          "Fn::ImportValue": {
+            "Fn::Sub": "${FoundationStack}-VpcId"
+          }
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0",
+            "Description": "TLS egress for registry logs and approved endpoints"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-tickets"
+            }
+          }
+        ]
+      }
+    },
+    "ChatSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "FixIt Chat private workload",
+        "VpcId": {
+          "Fn::ImportValue": {
+            "Fn::Sub": "${FoundationStack}-VpcId"
+          }
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0",
+            "Description": "TLS egress for registry logs and approved endpoints"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-chat"
+            }
+          }
+        ]
+      }
+    },
+    "DatabaseSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "FixIt Database private workload",
+        "VpcId": {
+          "Fn::ImportValue": {
+            "Fn::Sub": "${FoundationStack}-VpcId"
+          }
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "10.20.0.0/16",
+            "Description": "VPC HTTPS only"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-database"
+            }
+          }
+        ]
+      }
+    },
+    "EdgeToAuthEgress": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "EdgeSecurityGroup"
+        },
+        "DestinationSecurityGroupId": {
+          "Ref": "AuthSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "Description": "Edge to Auth"
+      }
+    },
+    "EdgeToAuthIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "AuthSecurityGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "EdgeSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "Description": "Edge to Auth"
+      }
+    },
+    "EdgeToTicketsEgress": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "EdgeSecurityGroup"
+        },
+        "DestinationSecurityGroupId": {
+          "Ref": "TicketsSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3002,
+        "ToPort": 3002,
+        "Description": "Edge to Tickets"
+      }
+    },
+    "EdgeToTicketsIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "TicketsSecurityGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "EdgeSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3002,
+        "ToPort": 3002,
+        "Description": "Edge to Tickets"
+      }
+    },
+    "EdgeToChatEgress": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "EdgeSecurityGroup"
+        },
+        "DestinationSecurityGroupId": {
+          "Ref": "ChatSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 4000,
+        "ToPort": 4000,
+        "Description": "Edge to Chat"
+      }
+    },
+    "EdgeToChatIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "ChatSecurityGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "EdgeSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 4000,
+        "ToPort": 4000,
+        "Description": "Edge to Chat"
+      }
+    },
+    "TicketsToAuthEgress": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "TicketsSecurityGroup"
+        },
+        "DestinationSecurityGroupId": {
+          "Ref": "AuthSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "Description": "Tickets to Auth"
+      }
+    },
+    "TicketsToAuthIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "AuthSecurityGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "TicketsSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "Description": "Tickets to Auth"
+      }
+    },
+    "ChatToAuthEgress": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "ChatSecurityGroup"
+        },
+        "DestinationSecurityGroupId": {
+          "Ref": "AuthSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "Description": "Chat to Auth"
+      }
+    },
+    "ChatToAuthIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "AuthSecurityGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "ChatSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "Description": "Chat to Auth"
+      }
+    },
+    "ChatToTicketsEgress": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "ChatSecurityGroup"
+        },
+        "DestinationSecurityGroupId": {
+          "Ref": "TicketsSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3002,
+        "ToPort": 3002,
+        "Description": "Chat to Tickets"
+      }
+    },
+    "ChatToTicketsIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "TicketsSecurityGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "ChatSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3002,
+        "ToPort": 3002,
+        "Description": "Chat to Tickets"
+      }
+    },
+    "AuthToDatabaseEgress": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "AuthSecurityGroup"
+        },
+        "DestinationSecurityGroupId": {
+          "Ref": "DatabaseSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432,
+        "Description": "Auth to Database"
+      }
+    },
+    "AuthToDatabaseIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "DatabaseSecurityGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "AuthSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432,
+        "Description": "Auth to Database"
+      }
+    },
+    "TicketsToDatabaseEgress": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "TicketsSecurityGroup"
+        },
+        "DestinationSecurityGroupId": {
+          "Ref": "DatabaseSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432,
+        "Description": "Tickets to Database"
+      }
+    },
+    "TicketsToDatabaseIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "DatabaseSecurityGroup"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "TicketsSecurityGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432,
+        "Description": "Tickets to Database"
+      }
+    },
+    "DataSubnetGroup": {
+      "Type": "AWS::RDS::DBSubnetGroup",
+      "Properties": {
+        "DBSubnetGroupDescription": "FixIt private data subnets; no database instance",
+        "SubnetIds": [
+          {
+            "Fn::ImportValue": {
+              "Fn::Sub": "${FoundationStack}-DataSubnetAId"
+            }
+          },
+          {
+            "Fn::ImportValue": {
+              "Fn::Sub": "${FoundationStack}-DataSubnetBId"
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-data"
+            }
+          }
+        ]
+      }
+    },
+    "EdgeLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/fixit/${AWS::StackName}/edge"
+        },
+        "RetentionInDays": 7
+      }
+    },
+    "AuthLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/fixit/${AWS::StackName}/auth"
+        },
+        "RetentionInDays": 7
+      }
+    },
+    "TicketsLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/fixit/${AWS::StackName}/tickets"
+        },
+        "RetentionInDays": 7
+      }
+    },
+    "ChatLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/fixit/${AWS::StackName}/chat"
+        },
+        "RetentionInDays": 7
+      }
+    }
+  },
+  "Outputs": {
+    "EdgeSecurityGroupId": {
+      "Value": {
+        "Ref": "EdgeSecurityGroup"
+      },
+      "Export": {
+        "Name": {
+          "Fn::Sub": "${AWS::StackName}-EdgeSecurityGroupId"
+        }
+      }
+    },
+    "AuthSecurityGroupId": {
+      "Value": {
+        "Ref": "AuthSecurityGroup"
+      },
+      "Export": {
+        "Name": {
+          "Fn::Sub": "${AWS::StackName}-AuthSecurityGroupId"
+        }
+      }
+    },
+    "TicketsSecurityGroupId": {
+      "Value": {
+        "Ref": "TicketsSecurityGroup"
+      },
+      "Export": {
+        "Name": {
+          "Fn::Sub": "${AWS::StackName}-TicketsSecurityGroupId"
+        }
+      }
+    },
+    "ChatSecurityGroupId": {
+      "Value": {
+        "Ref": "ChatSecurityGroup"
+      },
+      "Export": {
+        "Name": {
+          "Fn::Sub": "${AWS::StackName}-ChatSecurityGroupId"
+        }
+      }
+    },
+    "DatabaseSecurityGroupId": {
+      "Value": {
+        "Ref": "DatabaseSecurityGroup"
+      },
+      "Export": {
+        "Name": {
+          "Fn::Sub": "${AWS::StackName}-DatabaseSecurityGroupId"
+        }
+      }
+    },
+    "DataSubnetGroupName": {
+      "Value": {
+        "Ref": "DataSubnetGroup"
+      },
+      "Export": {
+        "Name": {
+          "Fn::Sub": "${AWS::StackName}-DataSubnetGroupName"
+        }
+      }
+    },
+    "EdgeLogGroup": {
+      "Value": {
+        "Ref": "EdgeLogs"
+      }
+    },
+    "AuthLogGroup": {
+      "Value": {
+        "Ref": "AuthLogs"
+      }
+    },
+    "TicketsLogGroup": {
+      "Value": {
+        "Ref": "TicketsLogs"
+      }
+    },
+    "ChatLogGroup": {
+      "Value": {
+        "Ref": "ChatLogs"
+      }
+    }
+  }
+}

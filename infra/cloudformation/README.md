@@ -56,3 +56,11 @@ After the smoke, scale the service to zero, verify no running task, export logs/
 ## Next work
 
 Future full app needs RDS private, Atlas allowlist, actual service SGs/discovery, task roles/secret injection, Cloudflare Tunnel and durable JetStream decision. There is no approved remote database access from local laptops without a secure path. Use local Compose until that is resolved. See [academic proposal](../../docs/017.Cloud-Evaluation.md).
+
+## Runtime preflight (29 nov)
+
+[Runtime network](runtime-network.json) y [plan offline](RUNTIME-PREFLIGHT.md)
+preparan grupos privados, subnets de datos, logs, sizing y secuencia de
+aprobación; cfn-lint PASS. Sin tasks, NAT, base, broker ni recursos nuevos.
+La persistencia JetStream, el adaptador de adjuntos y los secretos/red reales
+bloquean el runtime definitivo; no ejecutar estos artefactos sin autorización.
