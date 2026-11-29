@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,11 +19,16 @@ try {
   run(['run', '-d', '--name', db, '--network', network, '--tmpfs', '/var/lib/postgresql/data:rw,size=256m', '-e', `POSTGRES_PASSWORD=${secret}`, 'postgres:17-alpine']);
   let ready = false;
   for (let i = 0; i < 60 && !ready; i++) {
-    try { run(['exec', db, 'pg_isready', '-U', 'postgres']); ready = true; }
+    try { run(['exec', db, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']); ready = true; }
     catch { await new Promise(r => setTimeout(r, 500)); }
   }
   if (!ready) throw Error('Disposable PostgreSQL did not start');
-  for (const file of ['docs/database/migrations/20261115000100_initial/migration.sql', 'docs/database/migrations/20261126000100_ticket_intake_and_evidence/migration.sql', 'ops/postgres/runtime-roles.sql']) sql(readFileSync(file, 'utf8'));
+  const migrations = 'docs/database/migrations';
+  const files = readdirSync(migrations, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && existsSync(join(migrations, entry.name, 'migration.sql')))
+    .map(entry => join(migrations, entry.name, 'migration.sql')).sort();
+  if (!files.length) throw Error('Missing migrations');
+  for (const file of [...files, 'ops/postgres/runtime-roles.sql']) sql(readFileSync(file, 'utf8'));
   sql(`CREATE ROLE auth_test LOGIN PASSWORD '${secret}'; GRANT fixit_auth_runtime TO auth_test;`);
   run(['run', '-d', '--name', auth, '--network', network, '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--cpus', '0.25', '--memory', '512m', '--memory-swap', '512m',
     '--mount', `type=bind,src=${blocklist.replaceAll('\\','/')},dst=/run/auth-blocklist.txt,readonly`,
