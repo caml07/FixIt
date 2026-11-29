@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  SCARF_ANALYTICS: "false"
+
 jobs:
   documentation-contract:
     name: Documentation and OpenAPI structure
