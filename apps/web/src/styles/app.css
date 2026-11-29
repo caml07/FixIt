@@ -1034,7 +1034,7 @@
   gap: 4px;
   text-decoration: none;
 }
-.ticket-title-link:hover .ticket-subject {
+a.ticket-title-link:hover .ticket-subject {
   color: var(--accent);
 }
 .ticket-ref {

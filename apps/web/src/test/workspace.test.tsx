@@ -1,6 +1,6 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PriorityBadge, StatusBadge } from "../components/Badges";
 import { TicketTable } from "../components/TicketTable";
 import { defaultPathForRole } from "../lib/auth";
@@ -35,5 +35,22 @@ describe("role routes and ticket presentation", () => {
     expect(
       links.every((link) => link.getAttribute("href") === `/tickets/${ticket.id}`),
     ).toBe(true);
+  });
+  it("offers claim without exposing an unauthorized detail link in the available queue", () => {
+    const ticket = seedTickets.find((item) => item.status === "OPEN");
+    if (!ticket) throw new Error("Missing OPEN ticket");
+    const claim = vi.fn();
+    render(
+      <MemoryRouter>
+        <TicketTable tickets={[ticket]} onClaim={claim} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(screen.getAllByText(ticket.title)).toHaveLength(2);
+    for (const button of screen.getAllByRole("button", { name: "Claim" })) {
+      fireEvent.click(button);
+    }
+    expect(claim).toHaveBeenCalledTimes(2);
+    expect(claim).toHaveBeenCalledWith(ticket);
   });
 });
