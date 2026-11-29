@@ -1,0 +1,47 @@
+# FixIt — integración local de los servicios
+
+Entorno desechable para validar el contrato 0.5.0 con los servicios reales. No usa AWS, bases compartidas ni cuentas institucionales. Solo datos sintéticos.
+
+## Requisitos y arranque
+
+Podman, OpenSSL, curl, Node.js 24 y npm. Desde la raíz del repositorio, instalar las dependencias y preparar los artefactos:
+
+```sh
+npm ci
+(cd services/tickets && npm ci)
+(cd services/chat && npm ci)
+(cd apps/web && npm ci && npm run build)
+podman build -t localhost/fixit-integration-auth -f services/auth/Dockerfile .
+podman build -t localhost/fixit-integration-tickets -f services/tickets/Dockerfile services/tickets
+podman build -t localhost/fixit-integration-chat -f services/chat/Dockerfile services/chat
+sh infra/local/start.sh
+```
+
+La URL es `https://localhost:8443`. La CA local y las cuentas sintéticas se generan en `.gate2-work/local-stack/runtime/`; consultar `accounts.json` localmente para iniciar sesión. Las credenciales no se deben copiar al repositorio ni compartir. La CA y los certificados tienen una vigencia de siete días. No instalar la CA globalmente; el smoke de Chromium confía solo en la clave pública del certificado del gateway.
+
+NGINX es el punto de entrada HTTPS/WSS. Los servicios y MongoDB se comunican por una red privada de Podman. PostgreSQL y NATS tienen puertos aleatorios ligados a loopback para migraciones y aprovisionamiento. El gateway también se liga únicamente a loopback. PostgreSQL y MongoDB usan credenciales generadas; NATS usa TLS y un token de prueba. El token compartido para aprovisionamiento y publicación es exclusivo de este entorno, no una propuesta de producción.
+
+## Verificación
+
+```sh
+FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/browser-smoke.mjs
+```
+
+Si Playwright requiere un Chromium instalado por separado, definir `FIXIT_CHROMIUM_PATH` con su ejecutable. El smoke usa la UI real y tres sesiones aisladas, crea un ticket con PNG sintético, comprueba asignación, chat bidireccional y persistencia, cierre, timeline, CSRF, aislamiento entre reporters y confirmación del outbox por JetStream. Las capturas quedan en `runtime/evidence/`.
+
+## Detener
+
+Para detener exclusivamente este stack sin borrar datos:
+
+```sh
+podman stop fixit-integration-nginx fixit-integration-chat fixit-integration-tickets fixit-integration-auth fixit-integration-nats fixit-integration-mongo fixit-integration-postgres
+```
+
+El script de arranque rechaza una ejecución si detecta el entorno anterior. Para recrearlo, primero revisar que los contenedores y datos son exclusivamente los de esta prueba y retirar el stack y su directorio runtime; no eliminar otros contenedores, volúmenes o bases.
+
+## Alcance y límites
+
+- Mantiene el contrato de acceso: los tickets disponibles muestran su resumen y la acción Claim; los detalles se consultan después de obtener la asignación.
+- El certificado público de NATS debe ser legible por el usuario no privilegiado de Tickets. Si TLS falla, el outbox conserva eventos pendientes y reintenta; no desactivar la validación del certificado.
+- La blocklist es sintética. Para producción, usar la fuente SecLists aprobada y revisar la configuración de red, roles, rate limiting por IP y certificados.
+- No se valida aquí Cloudflare, AWS, recuperación ante fallos del entorno desplegado ni entrega al consumidor JetStream de Chat (pendiente de implementación).

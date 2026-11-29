@@ -1,0 +1,31 @@
+# Repository metadata and local agent worktrees
+.git
+.git/**
+.gate2-work
+.gate2-work/**
+.gate2-node24-bin
+.gate2-node24-bin/**
+.agents
+.agents/**
+.codex
+.codex/**
+.codexify
+.codexify/**
+.impeccable
+.impeccable/**
+
+# Local secrets, generated credentials, and build outputs
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+generated
+generated/**
+node_modules
+**/node_modules
+**/dist
+**/coverage
+**/*.log
