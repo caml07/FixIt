@@ -58,5 +58,25 @@ jobs:
         env:
           CONTAINER_ENGINE: docker
         run: sh scripts/ci/check-migration.sh
+
+  auth-image:
+    name: Auth container smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and test Auth image when present
+        run: |
+          if [ -f services/auth/Dockerfile ]; then
+            docker build -f services/auth/Dockerfile -t fixit-auth:local-check .
+            node scripts/ci/check-auth-image.mjs
+          else
+            echo 'SKIP: Auth image is not present on this branch.'
+          fi
 # No AWS/Atlas credentials, deploy, migration of real databases, or application
 # deployment jobs. App jobs activate automatically when packages are added.

@@ -28,7 +28,9 @@ No hacer commits, push, merge ni crear recursos AWS sin autorización expresa. P
 
 ## Implementación de referencia (fuera de `dev`)
 
-La rama `prototype/auth-g4` conserva el servicio Auth con Express/Prisma, la CLI de bootstrap, scripts SQL para roles y sus pruebas PostgreSQL. **No se ejecuta desde esta rama documental** y no equivale al MVP. La implementación del MVP continúa en ramas de feature después de registrar el commit autorizado de la baseline Contract-First 0.2.0.
+En `feat/auth`, consultar el [runbook de Auth](services/auth/README.md) para pruebas locales, configuracion y seguridad.
+
+La rama `prototype/auth-g4` conserva el prototipo Auth. La implementacion del MVP continua en ramas de feature despues de registrar la baseline Contract-First 0.2.0 en `dev`.
 
 ## Equipo y fuentes originales
 

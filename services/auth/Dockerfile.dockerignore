@@ -1,0 +1,12 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!prisma.config.ts
+!docs/
+!docs/database/
+!docs/database/schema.prisma
+!services/
+!services/auth/
+!services/auth/src/
+!services/auth/src/**
