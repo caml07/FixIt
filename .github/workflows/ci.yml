@@ -31,6 +31,9 @@ jobs:
         run: |
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s infra/local -p "test_*restore.py"
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s infra/local -p test_demo_migrate.py
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s infra/local -p test_persistent_backup.py
+          node --check infra/local/verification-load.mjs
+          node --check infra/local/verification-gateway.mjs
           node --check infra/local/backup-verify.mjs
           node --check infra/local/demo-verify.mjs
           node --check infra/local/browser-smoke.mjs
