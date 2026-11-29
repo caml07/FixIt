@@ -17,11 +17,13 @@ podman build -t localhost/fixit-integration-chat -f services/chat/Dockerfile ser
 sh infra/local/start.sh
 ```
 
-La URL es `https://localhost:8443`. La CA local y las cuentas sintéticas se generan en `.gate2-work/local-stack/runtime/`; consultar `accounts.json` localmente para iniciar sesión. Las credenciales no se deben copiar al repositorio ni compartir. La CA y los certificados tienen una vigencia de siete días. No instalar la CA globalmente; el smoke de Chromium confía solo en la clave pública del certificado del gateway.
+La URL es `https://localhost:8443`. Un arranque nuevo genera CA y cuentas en `.gate2-work/local-stack/runtime/`. El demo existente fue migrado el 29 nov y utiliza `.gate2-work/demo-migrated/runtime/`; consultar su `accounts.json` localmente. No ejecutar start.sh sobre el demo existente. Las credenciales no se deben copiar al repositorio ni compartir. La CA y los certificados tienen una vigencia de siete días. No instalar la CA globalmente; el smoke de Chromium confía solo en la clave pública del certificado del gateway.
 
 NGINX es el punto de entrada HTTPS/WSS. Los servicios y MongoDB se comunican por una red privada de Podman. PostgreSQL y NATS tienen puertos aleatorios ligados a loopback para migraciones y aprovisionamiento. El gateway también se liga únicamente a loopback. PostgreSQL y MongoDB usan credenciales generadas; NATS usa TLS y un token de prueba. El token compartido para aprovisionamiento y publicación es exclusivo de este entorno, no una propuesta de producción.
 
 ## Verificación
+
+Para el demo migrado, usar `.gate2-work/demo-migrated/runtime` en lugar de `local-stack/runtime` en los comandos siguientes. Ejecutar los smokes que crean tickets/cuentas solo con autorización; para la comprobación de migración sin crear tickets usar demo-verify.mjs.
 
 ```sh
 FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/browser-smoke.mjs
@@ -80,7 +82,7 @@ Desde la raíz: `FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" NODE_E
 
 ### Perfil de recuperación y persistencia (G2/G3)
 
-`FIXIT_LOCAL_PROFILE=recovery sh infra/local/start.sh` crea una segunda instancia en `https://localhost:9443`, red y cuentas propias, sin tocar el demo de 8443. Los nuevos arranques usan volúmenes nombrados para PG, Mongo, NATS y adjuntos. El demo existente de antes de este cambio NO ha sido migrado a esos volúmenes: conservar sus contenedores y no recrearlo sin un plan de migración.
+`FIXIT_LOCAL_PROFILE=recovery sh infra/local/start.sh` crea una segunda instancia en `https://localhost:9443`, red y cuentas propias, sin tocar el demo de 8443. Los nuevos arranques usan volúmenes nombrados para PG, Mongo, NATS y adjuntos. El demo existente se migró después a cinco volúmenes nombrados, incluido configdb de Mongo; conservar sus contenedores de rollback (ver sección de migración).
 
 ```sh
 export FIXIT_LOCAL_PROFILE=recovery
@@ -171,3 +173,75 @@ de producción. SHA-256 detecta daño accidental, no autentica un manifest que
 un atacante pueda reemplazar. Esta prueba no demuestra pérdida del host,
 cifrado en reposo, PITR, recuperación sin imágenes locales, RPO/RTO de producción
 ni seguridad de respaldos con datos reales.
+
+
+### Migración del demo heredado (29 nov 2026, ejecutada)
+
+El demo original estaba detenido; con autorización del usuario se inició
+únicamente PostgreSQL/Mongo/NATS para capturar el baseline. El gateway y los
+escritores se mantuvieron detenidos hasta terminar el backup. No se reseedeó,
+rotaron credenciales, tocaron AWS ni eliminaron contenedores o volúmenes. El
+script `demo-migrate.py` es de **una sola migración** y rechaza el perfil
+migrado y los destinos existentes. No volver a ejecutar sus pasos sobre el
+demo actual.
+
+Generación válida: `.gate2-work/backups/demo-20261129-02/` (254067712 bytes,
+seis TAR y manifest SHA-256, directorio 0700, archivos 0600). La generación
+01 quedó incompleta al detectar configdb vacío; no tiene manifest válido y
+no debe restaurarse. El script admite configdb vacío y rechaza archivos
+corruptos, rutas inseguras, enlaces y miembros duplicados. El backup incluye
+los volúmenes anónimos PG, Mongo data/configdb y exporta /data de NATS y
+/var/lib/fixit/attachments de Tickets desde sus capas escribibles detenidas.
+La configuración y TLS de servicio se conservaron; la clave privada de la CA
+original sigue solo en su runtime original.
+
+Se importaron los cinco volúmenes nuevos `fixit-integration-{postgres,mongo,
+mongo-config,nats,attachments}-data`, etiquetados demo. Se compararon todos
+los hashes de archivos importados y las ocho tablas PostgreSQL y dos
+colecciones MongoDB (incluidos índices); broker última secuencia y ACK 51,
+pendientes 0. Los mensajes JetStream anteriores ya habían expirado según
+su retención de una hora. Se usaron los IDs de imagen originales, sin
+actualizar servicios. La verificación HTTP previa y posterior al cutover
+pasó: login Reporter sintético, ticket histórico, mensajes, timeline,
+adjunto, rechazo a otro Reporter, outbox 0 y durable. Se generaron y
+revocaron sesiones sintéticas para las comprobaciones; no se modificaron
+cuentas nominales ni tickets. No se probó una cookie de sesión antigua del
+demo, aunque las 84 filas originales coincidieron antes de los logins.
+
+Estado final:
+
+- Demo operativo 8443: siete contenedores `fixit-integration-*`, red
+  `fixit-demo-migrated-net`, runtime `.gate2-work/demo-migrated/runtime`.
+- Rollback: siete contenedores originales `fixit-demo-rollback-*`, detenidos
+  con sus mismos IDs, capas y volúmenes anónimos, red `fixit-integration-net`,
+  runtime `.gate2-work/local-stack/runtime`. No iniciarlos junto con el demo.
+- Recovery y restore de 9443/10443 sin cambios, detenidos con datos.
+
+Comprobación no destructiva de la copia actual (dos logins sintéticos y
+logout, sin crear tickets):
+
+```sh
+export PATH="$PWD/.gate2-work/bin:$PATH"
+state="$PWD/.gate2-work/demo-migrated/runtime"
+curl --cacert "$state/certs/ca.crt" -fsS https://localhost:8443/health
+NODE_EXTRA_CA_CERTS="$state/certs/ca.crt"   node infra/local/demo-verify.mjs api fixit-integration "$state"
+python3 infra/local/demo-migrate.py verify demo-20261129-02
+```
+
+**Rollback manual, no ejecutado:** no volver automáticamente al snapshot
+anterior si el demo ya recibió nuevas escrituras. Primero autorizar una
+ventana, respaldar el estado actual y reconciliar cualquier cambio posterior.
+Confirmar los IDs originales con el manifest privado, que los siete
+contenedores rollback están detenidos y que las etiquetas/red del demo
+actual son las esperadas. Detener los siete actuales (ingreso y escritores
+primero), renombrarlos a un prefijo de reserva libre y luego renombrar los
+siete rollback a sus nombres `fixit-integration-*`. No borrar recursos.
+Iniciar en orden PostgreSQL, Mongo, NATS, Auth, Tickets, Chat, NGINX; verificar
+salud y permisos con el runtime original. Si hay fallo parcial, inventariar
+nombres/IDs antes de continuar, no hacer reset, prune ni rm -v.
+Los certificados siguen sujetos a su caducidad original.
+
+Los backups de recovery siguen separados. Falta implementar el procedimiento
+recurrente para respaldar el demo ya migrado y probar restore de futuras
+generaciones, cifrado/off-host y política de revocación post-restore. Esta
+migración no certifica RPO/RTO ni cierre formal de G2/G3.

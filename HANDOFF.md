@@ -1,10 +1,10 @@
 # FixIt — Handoff de integración local
 
-**Corte:** 29 de noviembre de 2026, America/Managua. Backup/restore aislado verificado en esta sesión. No iniciar despliegue ni migrar el demo solo por leer este documento.
+**Corte:** 29 de noviembre de 2026, America/Managua. Backup/restore aislado y migración del demo verificados. No iniciar despliegue ni eliminar recursos de rollback solo por leer este documento.
 
 ## Retomar aquí
 
-- Reanudar el worktree de Magia `/home/caml/.codex/worktrees/aefb/FixIt`, rama `local-integration`, que sigue a `origin/local-integration`. Base técnica verificada del producto: `30d96f3`; respaldo/restore y regresiones del manifest: `3e926f2`. Este handoff es posterior y solo documental.
+- Reanudar el worktree de Magia `/home/caml/.codex/worktrees/aefb/FixIt`, rama `local-integration`, que sigue a `origin/local-integration`. Base técnica verificada del producto: `30d96f3`; respaldo/restore y regresiones del manifest: `3e926f2`; migración del demo: `003dc30`. Este handoff es posterior y solo documental.
 - Usar `cam-route` (Deep para cambios transversales), `fixit-contract-first`, `fixit-ci-handoff`, TDD y `no-commit-secrets`. Leer primero [CONTEXT](CONTEXT.md), [gates](docs/011.Gates.md), [evidencia académica](docs/019.Local-Verification.md), [seguridad](docs/012.G3-Security-Consistency.md) y [runbook local](infra/local/README.md).
 - Verificar `git status -sb`, `git fetch origin`, estado de CI y contenedores antes de operar. No resetear worktrees ajenos. `dev` sigue siendo la línea de contratos/documentación y `main` no se modifica. No fusionar ramas sin autorización y revisión del equipo. El usuario autorizó commits atómicos y push de cambios locales verificados en esta rama.
 - **Sin AWS/Fargate por ahora.** Usuario quiere probar sobre su hardware primero. No crear recursos, cambiar permisos cloud ni usar datos institucionales.
@@ -15,13 +15,14 @@ CI [46240635201](https://github.com/caml07/FixIt/actions/runs/46240635201), comm
 
 | Entorno | Estado | Datos |
 | --- | --- | --- |
-| Demo `https://localhost:8443` | 7 contenedores detenidos al inicio de esta sesión; sin cambios | Cuentas y tickets del usuario; **no recrear** |
+| Demo `https://localhost:8443` | 7 contenedores activos, migración y API PASS | 5 volúmenes nombrados; datos verificados; **no reseedear** |
+| Rollback demo | 7 originales detenidos (IDs preservados) | Volúmenes anónimos y capas originales; **no borrar ni iniciar junto al demo** |
 | Recovery `https://localhost:9443` | 7 contenedores detenidos normalmente | 4 volúmenes nombrados + configdb anónimo de Mongo; datos sintéticos preservados |
 | Restore `https://localhost:10443` | 7 contenedores detenidos normalmente, restore y Chromium PASS | 5 volúmenes nuevos; datos restaurados y prueba sintética posterior |
 
-Prefijos: `fixit-integration-*`, `fixit-recovery-*` y `fixit-restore-*`; cada uno tiene red propia. El demo es anterior al cambio de volúmenes nombrados. PostgreSQL/Mongo/NATS pueden usar volúmenes anónimos y adjuntos pueden estar en la capa escribible de Tickets: inspeccionar antes de migrar. No hacer `podman rm -v`, prune, reset ni volver a ejecutar start.sh sobre recursos existentes. No borrar ni rotar credenciales sin indicación. Los certificados locales duran siete días; comprobar vigencia. Reanudar recovery según el runbook, no reseedear.
+Prefijos: `fixit-integration-*` (red `fixit-demo-migrated-net`), `fixit-demo-rollback-*` (red original `fixit-integration-net`), `fixit-recovery-*` y `fixit-restore-*`. El demo actual utiliza cinco volúmenes etiquetados demo. Los originales están detenidos, preservados para rollback; no hacer `podman rm -v`, prune, reset ni volver a ejecutar start.sh. No borrar ni rotar credenciales sin indicación. Los certificados locales duran siete días; comprobar vigencia. Reanudar recovery según el runbook, no reseedear.
 
-Credenciales exclusivamente locales: `.gate2-work/local-stack/runtime/accounts.json` (demo) y `.gate2-work/recovery/runtime/accounts.json` (recovery), modo 0600 e ignorados por Git. No copiar valores a chats, docs o logs. Las contraseñas de usuarios activados pueden haber cambiado respecto al archivo inicial. Admin del demo fue actualizado en el archivo local por solicitud del usuario y verificado en Chromium. Cuentas nominales demo: Admin ADMIN, Rina y Valeria SUPPORT_AGENT, Eduardo REPORTER; cuentas de smoke separadas. No modificar cuentas nominales para pruebas.
+Credenciales exclusivamente locales: `.gate2-work/demo-migrated/runtime/accounts.json` (demo activo), `.gate2-work/local-stack/runtime/accounts.json` (rollback) y `.gate2-work/recovery/runtime/accounts.json` (recovery), modo 0600 e ignorados por Git. No copiar valores a chats, docs o logs. Las contraseñas de usuarios activados pueden haber cambiado respecto al archivo inicial. Admin del demo fue actualizado en el archivo local por solicitud del usuario y verificado en Chromium. Cuentas nominales demo: Admin ADMIN, Rina y Valeria SUPPORT_AGENT, Eduardo REPORTER; cuentas de smoke separadas. No modificar cuentas nominales para pruebas.
 
 ## Qué está implementado
 
@@ -35,8 +36,8 @@ Credenciales exclusivamente locales: `.gate2-work/local-stack/runtime/accounts.j
 ## Orden recomendado al volver
 
 1. **Backups y restore real (G2/G3): PASS local.** Generación privada `recovery-20261129-01` en `.gate2-work/backups/`, seis TAR y manifest SHA-256 (252673536 bytes). Restore en 10443 con cinco volúmenes nuevos, sesión previa y login nuevo, hashes exactos de ticket/mensajes/timeline/adjunto, denegación al otro Reporter, outbox 0, Chromium E2E con eventos nuevos y ack durable 18/18. Seis tests de manifest PASS. Recovery y restore detenidos; backup y volúmenes preservados. Retención manual; cifrado, off-host/PITR/RTO completo y política de revocación de sesiones de producción pendientes. Ver [runbook](infra/local/README.md) y [evidencia](docs/019.Local-Verification.md).
-2. **Siguiente bloque: migración demo a volúmenes nombrados.** Restore sintético verificado; falta autorización expresa del usuario para intervenir el demo y acordar ventana de parada. Respaldar primero, inventariar mounts, conservar credenciales y datos, comprobar hash/contadores y plan de rollback. No sustituir el demo por el recovery ni recrear Tickets perdiendo archivos.
-3. **Revisión de equipo / G1:** confirmar con Rina propuesta 0.6.0 (su rama origin/feat/auth estaba en 0.5.0, `6be8832`); Valeria Tickets `1d082c3`; Chat `dcd88d2`; UI `0b18e85`; dev `e223405` al corte. Revisar nuevo contrato de confirmación obligatorio, auditoría, cuotas NAT, avisos y dependencias; plan de reconciliación sin fusionar indiscriminadamente. No declarar ratificación inexistente.
+2. **Migración demo a volúmenes nombrados: PASS local.** Autorizada y ejecutada; backup válido `demo-20261129-02` (254067712 bytes). Hashes exactos de cinco volúmenes importados, ocho tablas PG, dos colecciones Mongo e índices, JetStream ACK 51/51; API PASS antes/después. Demo activo en 8443; siete originales preservados detenidos. No se probó cookie anterior del demo ni rollback; no volver a snapshot sin reconciliar nuevas escrituras. Falta backup recurrente del demo migrado. [Runbook](infra/local/README.md).
+3. **Siguiente bloque — revisión de equipo / G1:** confirmar con Rina propuesta 0.6.0 (su rama origin/feat/auth estaba en 0.5.0, `6be8832`); Valeria Tickets `1d082c3`; Chat `dcd88d2`; UI `0b18e85`; dev `e223405` al corte. Revisar nuevo contrato de confirmación obligatorio, auditoría, cuotas NAT, avisos y dependencias; plan de reconciliación sin fusionar indiscriminadamente. No declarar ratificación inexistente.
 4. **G2/G3 restantes:** carga representativa más larga y límites de contenedores, fallos de dependencias/carreras residuales, visualización tras reasignación, errores gateway 502/504 vs 503 contractual, revisión SQL/NoSQL y adjuntos más amplia. IP real Cloudflare→NGINX→Auth con proxies explícitamente confiables, contadores distribuidos y bloqueo dirigido pendientes; no simular garantías cloud.
 5. **G4/G0:** completar casos instrumentados web y skips relevantes, preparar/ensayar defensa y evidencias docentes, contrastar la rúbrica y ratificar con equipo. Gates formales aún no cerrados.
 6. **G5:** aplazado por instrucción del usuario. Solo tras nueva autorización y revisión del estado real de AWS, costos, IAM, backups y red. No inferir que recursos cloud históricos siguen iguales.
@@ -57,4 +58,4 @@ node /home/caml/.agents/skills/no-commit-secrets/scripts/scan-staged.cjs --path 
 git diff --cached --check
 ```
 
-**Prompt para otro chat:** «Retomemos FixIt con Magia desde HANDOFF.md de local-integration, en el worktree existente. Empieza por backups y restore verificado en recovery aislado, sin tocar el demo ni AWS. Sigue CamRoute, tests y commits atómicos.»
+**Prompt para otro chat:** «Retomemos FixIt con Magia desde HANDOFF.md de local-integration, en el worktree existente. Backup/restore y migración demo ya verificados; empieza por contrastar contratos de Rina/Valeria y plan de reconciliación, sin merge no autorizado ni AWS. Sigue CamRoute, tests y commits atómicos.»
