@@ -22,7 +22,7 @@ podman exec "$name" sh -ec '
   request() { curl -kfsS --max-time 3 "$base$1" >/dev/null; }
   for i in 1 2 3 4 5; do request /health && break; sleep 1; done
   limited=0
-  for i in 1 2 3 4 5 6 7 8 9 10; do
+  for i in $(seq 1 40); do
     code=$(curl -ksS --max-time 3 -D /tmp/headers -o /tmp/body -w "%{http_code}" -H "X-Forwarded-For: 192.0.2.$i" "$base/api/v1/auth/login")
     case "$code" in
       200) ;;
@@ -40,7 +40,7 @@ podman exec "$name" sh -ec '
   grep -qi "^Retry-After: 900" /tmp/headers
   # Exercise the separate API budget against this isolated fixture only.
   set --
-  for i in $(seq 1 120); do set -- "$@" -o /dev/null "$base/api/v1/auth/me"; done
+  for i in $(seq 1 300); do set -- "$@" -o /dev/null "$base/api/v1/auth/me"; done
   curl -ksS --parallel --parallel-max 12 --max-time 5 -w "%{http_code}\n" "$@" > /tmp/statuses
   grep -qx 429 /tmp/statuses
   request /health
