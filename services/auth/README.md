@@ -3,6 +3,24 @@
 Express, TypeScript, Prisma y PostgreSQL. Las rutas y respuestas siguen el
 [OpenAPI](../../docs/openapi.json); el servicio no contiene Tickets ni Chat.
 
+## Imagen local de Auth
+
+Desde la raiz, `docker build -f services/auth/Dockerfile -t fixit-auth:local-check .`
+construye la imagen con dependencias del lockfile, cliente Prisma generado y
+JavaScript compilado. El contexto permitido excluye `.env`, corpus y secretos.
+La imagen ejecuta Auth como usuario sin privilegios y en modo produccion; el
+corpus debe montarse por separado y `AUTH_PASSWORD_BLOCKLIST_FILE` apuntar a el.
+Escucha en todas las interfaces del contenedor para permitir conexiones desde
+la red privada: restringir el acceso con la red y el proxy de despliegue.
+Esta imagen no aplica migraciones ni crea usuarios o roles en la base.
+
+Para repetir el smoke local, ejecutar `node scripts/ci/check-auth-image.mjs`.
+La prueba usa la imagen anterior y un corpus sintetico temporal,
+una red interna y PostgreSQL desechable; configura una cuenta sintetica y
+comprueba health, readiness protegido, login y rechazo de origen invalido con
+0.25 vCPU y 512 MiB. Elimina los recursos que crea. No prueba Fargate, el
+proxy definitivo, carga representativa ni el aprovisionamiento de secretos.
+
 ## Verificacion local sin AWS
 
 Requisitos: Node 22.12+ compatible con Prisma 7, npm, Podman o Docker,
