@@ -27,6 +27,11 @@ jobs:
         run: node scripts/ci/check-docs.mjs
       - name: OpenAPI structural smoke test
         run: node scripts/ci/check-contract.mjs
+      - name: Local backup manifest regression tests (no containers)
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s infra/local -p test_backup_restore.py
+          node --check infra/local/backup-verify.mjs
+          node --check infra/local/browser-smoke.mjs
       - name: Formal OpenAPI validation (Redocly CLI 2.79.0)
         env:
           REDOCLY_TELEMETRY: "off"
