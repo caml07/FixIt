@@ -62,6 +62,9 @@ export function startTicketEvents(
   let stopped = false;
   let connection: NatsConnection | undefined;
   const controller = new AbortController();
+  // At startup a snapshot restores current state. Drain the retained prefix
+  // silently; subsequent events still notify, including after a reconnect.
+  let replay: { created: string; through: number } | undefined;
   async function reconcile() {
     let cursor: string | null = null;
     do {
@@ -87,6 +90,10 @@ export function startTicketEvents(
         });
         if (stopped) break;
         const manager = await jetstreamManager(connection);
+        const info = await manager.streams.info(stream);
+        if (!replay || replay.created !== info.created)
+          replay = { created: info.created, through: info.state.last_seq };
+        const replayThrough = replay.through;
         try {
           await manager.consumers.info(stream, durable);
         } catch (error) {
@@ -137,15 +144,13 @@ export function startTicketEvents(
           }
           try {
             const current = await access.audience(event.aggregateId);
-            if (
-              await projection.apply(
-                event.aggregateId,
-                current,
-                event.eventId,
-                event.aggregateVersion,
-              )
-            )
-              await notify(event);
+            const applied = await projection.apply(
+              event.aggregateId,
+              current,
+              event.eventId,
+              event.aggregateVersion,
+            );
+            if (applied && message.seq > replayThrough) await notify(event);
             if (!(await message.ackAck()))
               throw new Error("JetStream ACK not confirmed");
           } catch {

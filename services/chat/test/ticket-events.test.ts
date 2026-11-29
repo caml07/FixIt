@@ -18,8 +18,15 @@ import {
   startFixtures,
   ticketId,
 } from "../local/fixtures.js";
+import { permissions } from "../src/permissions.js";
+import { projections as projectionStore } from "../src/projection.js";
 import { startChat } from "../src/server.js";
-import { durable, stream, type TicketEvent } from "../src/ticket-events.js";
+import {
+  durable,
+  startTicketEvents,
+  stream,
+  type TicketEvent,
+} from "../src/ticket-events.js";
 
 async function eventually<T>(
   operation: () => Promise<T | undefined>,
@@ -240,4 +247,43 @@ test("durable JetStream projection deduplicates, reconciles gaps and only notifi
   const recovered = await projections.findOne({ _id: ticketId });
   assert.equal(recovered?.eventVersion, 6);
   assert.equal(recovered?.assigneeId, otherId);
+
+  // A newly created durable and empty Mongo projection must drain retained
+  // history silently, then continue notifying for new events.
+  await chat.close();
+  await manager.consumers.delete(stream, durable);
+  const retainedSeq = await publish(closed);
+  const fresh = await mongoose
+    .createConnection(`${mongoUri}_fresh`)
+    .asPromise();
+  t.after(() => fresh.close());
+  assert.ok(fresh.db);
+  const emitted: TicketEvent[] = [];
+  const worker = startTicketEvents(
+    broker,
+    permissions({ ...options, timeoutMs: 3000 }),
+    projectionStore(fresh.db),
+    async (event) => {
+      emitted.push(event);
+    },
+  );
+  t.after(() => worker.close());
+  await eventually(
+    () => manager.consumers.info(stream, durable).catch(() => undefined),
+    "Recreated consumer missing",
+  );
+  await acknowledged(retainedSeq);
+  assert.deepEqual(
+    emitted,
+    [],
+    "Snapshot replay must not generate historical notices",
+  );
+  fixtures.state.version = 8;
+  const live: TicketEvent = {
+    ...base(8),
+    type: "ticket.status-changed.v1",
+    payload: { ticketId, from: "RESOLVED", to: "CLOSED" },
+  };
+  await acknowledged(await publish(live));
+  assert.deepEqual(emitted, [live]);
 });
