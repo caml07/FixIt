@@ -15,7 +15,7 @@ trap 'exit 1' HUP INT TERM
   --tmpfs /var/lib/postgresql/data:rw,size=256m \
   -e POSTGRES_PASSWORD="$password" docker.io/library/postgres:17-alpine >/dev/null
 tries=0
-until "$ENGINE" exec "$name" pg_isready -U postgres >/dev/null 2>&1; do
+until "$ENGINE" exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do
   tries=$((tries + 1)); [ "$tries" -lt 40 ] || exit 1; sleep 1
 done
 port=$("$ENGINE" port "$name" 5432/tcp | sed 's/.*://')
@@ -79,5 +79,9 @@ SQL
   export FIXIT_TEST_TICKETS_DB_URL="postgresql://fixit_ci_tickets:$tickets_password@127.0.0.1:$port/postgres"
   node --import tsx --test services/auth/test/auth-tickets.integration.test.mjs
 else
-  npm run test:auth
+  if [ "${FIXIT_COVERAGE:-0}" = 1 ]; then
+    node --import tsx --test --experimental-test-coverage --test-coverage-include='services/auth/src/**/*.ts' services/auth/test/*.test.mjs
+  else
+    npm run test:auth
+  fi
 fi

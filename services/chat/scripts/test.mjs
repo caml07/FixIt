@@ -86,6 +86,12 @@ try {
       "tsx",
       "--test",
       "--test-concurrency=1",
+      ...(process.env.FIXIT_COVERAGE === "1"
+        ? [
+            "--experimental-test-coverage",
+            "--test-coverage-include=src/**/*.ts",
+          ]
+        : []),
       "test/chat.test.ts",
       "test/ticket-events.test.ts",
     ],

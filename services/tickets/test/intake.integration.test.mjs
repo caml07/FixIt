@@ -228,6 +228,28 @@ test("intake and authorized reads enforce contracts against PostgreSQL", { timeo
     assert.equal((await mutate(ticketPath + "/status", "PATCH", "valid", { expectedVersion: 6, to: "CLOSED" })).status, 200);
     const audit = await owner.query("SELECT event_type, ticket_version FROM tickets.ticket_timeline WHERE ticket_id = $1 ORDER BY ticket_version", [createdBody.data.id]);
     assert.deepEqual(audit.rows.map((row) => row.event_type), ["CREATED", "EDITED", "CLAIMED", "PRIORITY_UPDATED", "STATUS_CHANGED", "STATUS_CHANGED", "STATUS_CHANGED"]);
+    const fetchTimeline = (actor, query = "") => fetch(ticketPath + "/events" + query, { headers: { cookie: "__Host-fixit_session=" + actor } });
+    assert.equal((await fetch(ticketPath + "/events")).status, 401);
+    for (const actor of ["other", loser]) assert.equal((await fetchTimeline(actor)).status, 404);
+    assert.equal((await fetchTimeline("other", "?cursor=invalid")).status, 404);
+    assert.equal((await fetchTimeline("expired")).status, 401);
+    for (const query of ["?limit=0", "?limit=101", "?limit=2&limit=3", "?cursor=invalid", "?cursor[]=x", "?cursor=" + Buffer.from(JSON.stringify([randomUUID(), 1])).toString("base64url"), "?cursor=" + Buffer.from(JSON.stringify([createdBody.data.id, 999])).toString("base64url")]) {
+      assert.equal((await fetchTimeline("valid", query)).status, 422, query);
+    }
+    const versions = [];
+    let nextTimelineCursor = null;
+    for (let page = 0; page < 4; page++) {
+      const response = await fetchTimeline("valid", "?limit=2" + (nextTimelineCursor ? "&cursor=" + encodeURIComponent(nextTimelineCursor) : ""));
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      const { data } = await response.json();
+      versions.push(...data.items.map(event => event.ticketVersion));
+      nextTimelineCursor = data.nextCursor;
+    }
+    assert.equal(nextTimelineCursor, null);
+    assert.deepEqual(versions, [1, 2, 3, 4, 5, 6, 7]);
+    assert.equal((await fetchTimeline("admin")).status, 200);
+    assert.equal((await fetchTimeline(winner)).status, 200);
     const editAudit = await owner.query("SELECT from_urgency, to_urgency FROM tickets.ticket_timeline WHERE ticket_id = $1 AND event_type = 'EDITED'", [createdBody.data.id]);
     assert.deepEqual(editAudit.rows[0], { from_urgency: "HIGH", to_urgency: "LOW" });
     const priorityAudit = await owner.query("SELECT from_priority, to_priority FROM tickets.ticket_timeline WHERE ticket_id = $1 AND event_type = 'PRIORITY_UPDATED'", [createdBody.data.id]);

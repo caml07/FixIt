@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc",
     "test": "npm run build && node --test test/*.test.mjs",
+    "coverage": "npm run build && node --test --experimental-test-coverage --test-coverage-include='dist/**/*.js' test/*.test.mjs",
     "start": "node dist/server.js",
     "db:validate": "prisma validate --config prisma.config.ts"
   },
