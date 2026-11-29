@@ -29,7 +29,7 @@ test("login enforces its configured limit despite forged forwarding headers", as
   }
 });
 
-test("a reverse proxy shares the direct-IP login quota until proxy trust is configured", async () => {
+test("campus clients behind one reverse proxy have independent identity quotas", async () => {
   const origin = "https://fixit.example.invalid";
   const database = { user: { findFirst: async () => null } };
   const auth = createServer(createAuthApp({ database, publicOrigin: origin, csrfKey: randomUUID(),
@@ -58,10 +58,17 @@ test("a reverse proxy shares the direct-IP login quota until proxy trust is conf
       forwardedAddress = `198.51.100.${attempt + 1}`;
       const response = await fetch(`http://127.0.0.1:${proxyAddress.port}/api/v1/auth/login`, {
         method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "user@invalid.example", password: randomUUID() }),
+        body: JSON.stringify({ email: attempt === 1 ? "USER@INVALID.EXAMPLE" : "user@invalid.example", password: randomUUID() }),
       });
       assert.equal(response.status, attempt < 2 ? 401 : 429);
     }
+    // The exhausted identity cannot borrow another header or reset its quota by case changes.
+    // An unrelated identity behind the same proxy still reaches the credential check.
+    const independent = await fetch(`http://127.0.0.1:${proxyAddress.port}/api/v1/auth/login`, {
+      method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "other@invalid.example", password: randomUUID() }),
+    });
+    assert.equal(independent.status, 401);
   } finally {
     if (proxy) await new Promise((resolve, reject) => proxy.close((error) => error ? reject(error) : resolve()));
     await new Promise((resolve, reject) => auth.close((error) => error ? reject(error) : resolve()));

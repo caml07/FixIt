@@ -1,7 +1,7 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import argon2 from "argon2";
 import express, { type Request, type Response } from "express";
-import { rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { z } from "zod";
 import { Prisma } from "../../../generated/prisma/client.ts";
@@ -102,12 +102,27 @@ export function createAuthApp(options: Options) {
   });
   app.use(express.json({ limit: "16kb" }));
 
+  // A short, coarse peer budget bounds identifier churn and expensive password work.
+  // This is not the per-account quota; the proxy may represent an entire campus.
+  const loginPeerLimiter = rateLimit({
+    windowMs: 60_000, limit: 120, standardHeaders: "draft-8", legacyHeaders: false,
+    handler: (_req, res) => sendError(res, 429, "RATE_LIMITED", "Demasiados intentos."),
+  });
   const loginLimiter = rateLimit({
     windowMs: 15 * 60_000, limit: options.rateLimits?.login ?? 20, standardHeaders: "draft-8", legacyHeaders: false,
+    identifier: "login-identity",
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) => {
+      const parsed = loginInput.safeParse(req.body);
+      if (!parsed.success) return `invalid:${ipKeyGenerator(req.ip ?? "unknown")}`;
+      const email = parsed.data.email.trim().toLowerCase();
+      return createHmac("sha256", csrfKey).update("login-rate-v1\0").update(email).digest("hex");
+    },
     handler: (_req, res) => sendError(res, 429, "RATE_LIMITED", "Demasiados intentos."),
   });
   const adminLimiter = rateLimit({
     windowMs: 15 * 60_000, limit: options.rateLimits?.admin ?? 60, standardHeaders: "draft-8", legacyHeaders: false,
+    keyGenerator: (_req, res) => String(res.locals.adminSession.user.id),
     handler: (_req, res) => sendError(res, 429, "RATE_LIMITED", "Demasiadas operaciones."),
   });
   const activationLimiter = rateLimit({
@@ -160,6 +175,9 @@ export function createAuthApp(options: Options) {
     return session;
   }
   async function admin(req: Request, res: Response): Promise<Session | null> {
+    // Only populated by the authorization middleware for this request.
+    const authorized = res.locals.adminSession as Session | undefined;
+    if (authorized) return authorized;
     const session = await signedIn(req, res);
     if (!session) return null;
     if (session.scope !== "FULL" || session.user.role !== "ADMIN") {
@@ -195,7 +213,7 @@ export function createAuthApp(options: Options) {
 
   app.get("/health", (_req, res) => sendData(res, { status: "ok" }));
 
-  app.post("/api/v1/auth/login", loginLimiter, async (req, res) => {
+  app.post("/api/v1/auth/login", loginPeerLimiter, loginLimiter, async (req, res) => {
     if (!allowedOrigin(req)) return sendError(res, 403, "ORIGIN_DENIED", "Origen no permitido.");
     const parsed = loginInput.safeParse(req.body);
     if (!parsed.success) return sendError(res, 422, "INVALID_INPUT", "Credenciales inválidas.");
@@ -317,8 +335,11 @@ export function createAuthApp(options: Options) {
     res.status(204).end();
   });
 
-  app.use("/api/v1/admin", (_req, res, next) => {
+  app.use("/api/v1/admin", async (req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
+    const session = await admin(req, res);
+    if (!session) return;
+    res.locals.adminSession = session;
     next();
   }, adminLimiter);
 

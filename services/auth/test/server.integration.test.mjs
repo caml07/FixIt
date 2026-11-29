@@ -6,6 +6,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import argon2 from "argon2";
 import { openAuthDatabase } from "../src/db.ts";
 import { newSecret, tokenHash } from "../src/security.ts";
 
@@ -54,12 +55,31 @@ test("the real Auth process exposes protected readiness with PostgreSQL", { time
       });
       assert.equal(login.status, attempt < 2 ? 401 : 429);
     }
+    const independentPassword = newSecret();
+    const independentEmail = `rate-reporter.${randomUUID()}@invalid.example`;
+    await db.user.create({ data: { email: independentEmail, displayName: "Campus reporter",
+      role: "REPORTER", accountStatus: "ACTIVE", passwordHash: await argon2.hash(independentPassword) } });
+    // A different account can log in repeatedly through the same peer, even
+    // after another identifier has exhausted its own quota.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const login = await fetch(`${base}/api/v1/auth/login`, { method: "POST",
+        headers: { Origin: "https://fixit.example.invalid", "Content-Type": "application/json" },
+        body: JSON.stringify({ email: independentEmail, password: independentPassword }),
+      });
+      assert.equal(login.status, 200);
+      assert.ok(login.headers.get("set-cookie"));
+    }
     const admin = await db.user.create({ data: { email: `rate-admin.${randomUUID()}@invalid.example`,
       displayName: "Rate test", role: "ADMIN", accountStatus: "ACTIVE", passwordHash: "unused" } });
     const adminToken = newSecret();
     await db.session.create({ data: { userId: admin.id, tokenHash: tokenHash(adminToken), scope: "FULL",
       expiresAt: new Date(Date.now() + 60000), lastSeenAt: new Date() } });
     const adminCookie = `__Host-fixit_session=${adminToken}`;
+    // Anonymous requests from the shared peer must not spend the Admin quota.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const response = await fetch(`${base}/api/v1/admin/users`);
+      assert.equal(response.status, 401);
+    }
     for (let attempt = 0; attempt < 4; attempt++) {
       const response = await fetch(`${base}/api/v1/admin/users`, { headers: { Cookie: adminCookie } });
       assert.equal(response.status, attempt < 3 ? 200 : 429);

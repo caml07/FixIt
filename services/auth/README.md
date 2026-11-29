@@ -171,9 +171,11 @@ instaladas; no se ha preparado como probe de imagen de produccion.
 - La activacion limita a 20 intentos por cuenta en 15 minutos, despues de
   autenticar la sesion provisional y validar CSRF. Los limitadores son en
   memoria; aun requieren revision para multiples replicas y proxy de confianza.
-  En el modo actual de un proceso, el limite de login usa la IP de la conexion
-  directa. Un proxy puede hacer que varias personas compartan la misma cuota;
-  los valores `X-Forwarded-For` del cliente no se usan como identidad confiable.
+  En `local-integration`, login aplica una cuota de 20 intentos no exitosos por
+  correo normalizado (HMAC; aplica tambien a identificadores inexistentes), en
+  15 minutos, y otra cuota colectiva de 120 solicitudes por minuto por IP
+  directa. Un proxy puede compartir la segunda cuota, pero no la individual.
+  Los valores `X-Forwarded-For` del cliente no se usan como identidad confiable.
   Con varias replicas los contadores no se comparten y se reinician con cada
   proceso. Antes de habilitar replicas o exponer el servicio, definir la
   topologia de proxies de confianza y un contador compartido, y comprobar el
@@ -182,7 +184,8 @@ instaladas; no se ha preparado como probe de imagen de produccion.
   valida una topologia de despliegue ni limitacion distribuida.
   Las tres variables opcionales permiten reducir los limites existentes; valores
   invalidos, cero o superiores al maximo hacen fallar el arranque. La ventana
-  de 15 minutos permanece fija y las cuotas Admin tambien usan la IP directa.
+  de 15 minutos permanece fija para login individual, activacion y Admin;
+  las cuotas Admin usan el ID del usuario autorizado, no la IP directa.
   No configurar `trust proxy` ni confiar en `CF-Connecting-IP` o
   `X-Forwarded-For` hasta identificar cada salto, restringir acceso directo y
   verificar que el ultimo proxy confiable sobrescribe las cabeceras. La
@@ -190,9 +193,13 @@ instaladas; no se ha preparado como probe de imagen de produccion.
   explica por que la configuracion debe coincidir con la topologia real. Las
   variables no convierten el almacenamiento en memoria en un limite compartido.
   La prueba local `rate-limit.test.mjs` pasa peticiones a traves de un proxy
-  HTTP temporal que reenvia direcciones de cliente distintas: Auth las agrupa
-  por la IP directa del proxy y aplica una sola cuota. Esto reproduce el riesgo
-  de bloqueo compartido; no valida Cloudflare ni el proxy definitivo.
+  HTTP temporal que reenvia direcciones de cliente distintas: Auth mantiene
+  cuotas independientes por correo, sin confiar en esos encabezados. La prueba
+  del proceso real con PG verifica login exitoso repetido de otra cuenta y que
+  peticiones anonimas no consumen la cuota Admin. Los limites colectivos pueden
+  afectar una red compartida bajo saturacion; el bloqueo dirigido a un correo
+  sigue siendo posible. Pendiente revisar con Rina y calibrar G2; no valida
+  Cloudflare ni el proxy definitivo.
 - La blocklist incorporada es solo un minimo de desarrollo. Para produccion,
   provisionar un corpus local revisado de contrasenas comunes/comprometidas,
   con licencia y procedencia documentadas; no enviar contrasenas del usuario
