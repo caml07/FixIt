@@ -69,3 +69,7 @@ El smoke HTTP de seguridad/carga usa únicamente las tres cuentas sintéticas `r
 `https://localhost:8443/api-docs/` muestra la referencia pública de OpenAPI 0.6.0 (22 rutas / 25 operaciones). `npm run build` en `apps/web` genera los archivos desde el contrato canónico; no se mantiene una segunda especificación manual. Se omiten `/internal/v1` y el esquema serviceBearer; el portal es de solo lectura, sin Try it out, sin CDN, validador remoto ni persistencia de autorización. NGINX aplica CSP específica y 404 para archivos ausentes. El contrato completo sigue en `docs/openapi.json` para el equipo. No habilitar este portal en Cloud sin revisión explícita de la exposición.
 
 Dependency RFC: `swagger-ui-dist@5.36.0` (Apache-2.0) fijado como devDependency y en lockfile, usado para generar recursos estáticos de documentación sin nuevo servicio. Se conservan LICENSE/NOTICE. Alternativa: HTML manual o CDN; descartadas por duplicación y dependencia externa, respectivamente. `npm audit --audit-level=high` reportó 0 vulnerabilidades. Su dependencia transitiva `@scarf/scarf` tiene postinstall de telemetría; mantener `SCARF_ANALYTICS=false` al instalar (CI configurada; npm local bloqueó ese script). Revisión de dependencia por equipo pendiente.
+
+### Cobertura y evidencia de defensa
+
+Ver [matriz de verificación local](../../docs/019.Local-Verification.md) y ejecutar `sh scripts/ci/check-coverage.sh` desde la raíz con dependencias instaladas y motor Docker compatible. Los resultados quedan fuera de Git.
