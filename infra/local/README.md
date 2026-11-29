@@ -77,3 +77,19 @@ Ver [matriz de verificación local](../../docs/019.Local-Verification.md) y ejec
 ### Red Team local acotado
 
 Desde la raíz: `FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" NODE_EXTRA_CA_CERTS="$PWD/.gate2-work/local-stack/runtime/certs/ca.crt" node infra/local/red-team-smoke.mjs`. Usa Reporter y Other sintéticos ya activos y un ticket propio de Reporter; 26 comprobaciones, sin cambiar cuentas/tickets, no imprime credenciales. Complementar con `sh infra/local/rate-limit-smoke.sh` (fixture aislado). No lanzar contra sistemas externos ni confundir con pentest completo.
+
+### Perfil de recuperación y persistencia (G2/G3)
+
+`FIXIT_LOCAL_PROFILE=recovery sh infra/local/start.sh` crea una segunda instancia en `https://localhost:9443`, red y cuentas propias, sin tocar el demo de 8443. Los nuevos arranques usan volúmenes nombrados para PG, Mongo, NATS y adjuntos. El demo existente de antes de este cambio NO ha sido migrado a esos volúmenes: conservar sus contenedores y no recrearlo sin un plan de migración.
+
+```sh
+export FIXIT_LOCAL_PROFILE=recovery
+export FIXIT_LOCAL_STATE="$PWD/.gate2-work/recovery/runtime"
+export NODE_EXTRA_CA_CERTS="$FIXIT_LOCAL_STATE/certs/ca.crt"
+node infra/local/browser-smoke.mjs
+node infra/local/recovery-smoke.mjs
+```
+
+El segundo script comprueba etiquetas y volúmenes del perfil recovery, conserva los volúmenes al recrear Tickets, PG, Mongo y NATS, compara ticket, timeline, historial y SHA-256 del adjunto, comprueba la sesión previa y el estado durable de JetStream y outbox. Luego ejecuta 300 lecturas durante 30 segundos con cinco usuarios sintéticos; no es saturación. Si falla la recreación, inspeccionar únicamente los contenedores/volúmenes de recovery. El gateway puede devolver 504 durante la caída: no se pretende uniformidad de errores ni disponibilidad ininterrumpida. Las cifras de recuperación se miden desde la recreación hasta la primera operación exitosa, no incluyen todo el tiempo de parada. No demuestra restauración desde backups, pérdida de disco ni despliegue multiinstancia.
+
+Para detener conservando datos: `podman stop fixit-recovery-nginx fixit-recovery-chat fixit-recovery-tickets fixit-recovery-auth fixit-recovery-nats fixit-recovery-mongo fixit-recovery-postgres`. Para reanudar: iniciar esos mismos contenedores en orden inverso y esperar disponibilidad; no ejecutar start.sh de nuevo contra recursos existentes. Los certificados locales caducan en siete días.

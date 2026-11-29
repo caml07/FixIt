@@ -9,7 +9,9 @@ import { chromium } from "../../apps/web/node_modules/playwright/index.mjs";
 
 const state = process.env.FIXIT_LOCAL_STATE;
 if (!state) throw new Error("Set FIXIT_LOCAL_STATE to the local runtime directory");
-const origin = "https://localhost:8443";
+const recovery = process.env.FIXIT_LOCAL_PROFILE === "recovery";
+const origin = recovery ? "https://localhost:9443" : "https://localhost:8443";
+const postgres = recovery ? "fixit-recovery-postgres" : "fixit-integration-postgres";
 const accounts = JSON.parse(readFileSync(join(state, "accounts.json"), "utf8"));
 const certificate = new X509Certificate(readFileSync(join(state, "certs/nginx.crt")));
 const spki = createHash("sha256").update(certificate.publicKey.export({ type: "spki", format: "der" })).digest("base64");
@@ -173,7 +175,7 @@ try {
   const expected = ["ticket.created.v1|t", "ticket.claimed.v1|t", "ticket.reassigned.v1|t", ...Array(3).fill("ticket.status-changed.v1|t")];
   let actual = [];
   for (let attempt = 0; attempt < 30; attempt++) {
-    actual = execFileSync("podman", ["exec", "fixit-integration-postgres", "psql", "-X", "-U", "postgres", "-Atc", query], { encoding: "utf8" }).trim().split("\n");
+    actual = execFileSync("podman", ["exec", postgres, "psql", "-X", "-U", "postgres", "-Atc", query], { encoding: "utf8" }).trim().split("\n");
     if (JSON.stringify(actual) === JSON.stringify(expected)) break;
     await delay(1000);
   }

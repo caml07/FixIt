@@ -3,10 +3,14 @@
 set -eu
 cd "$(dirname "$0")/../.."
 root=$PWD
-state="$root/.gate2-work/local-stack/runtime"
-prefix=fixit-integration
+profile=${FIXIT_LOCAL_PROFILE:-demo}
+case "$profile" in
+  demo) prefix=fixit-integration; gateway_port=8443; state="$root/.gate2-work/local-stack/runtime" ;;
+  recovery) prefix=fixit-recovery; gateway_port=9443; state="$root/.gate2-work/recovery/runtime" ;;
+  *) echo 'Unknown local profile' >&2; exit 1 ;;
+esac
 network="$prefix-net"
-origin=https://localhost:8443
+origin="https://localhost:$gateway_port"
 umask 077
 if [ -e "$state" ] || podman network exists "$network"; then
   echo "An integration run already exists. Inspect it before restarting." >&2
@@ -15,6 +19,11 @@ fi
 for part in postgres mongo nats auth tickets chat nginx; do
   if podman container exists "$prefix-$part"; then
     echo "Container name already in use: $prefix-$part" >&2; exit 1
+  fi
+done
+for part in postgres mongo nats attachments; do
+  if podman volume exists "$prefix-$part-data"; then
+    echo "Volume already exists: $prefix-$part-data" >&2; exit 1
   fi
 done
 for image in auth tickets chat; do
@@ -29,6 +38,7 @@ cleanup() {
     podman rm -fv "$prefix-$part" >/dev/null 2>&1 || true
   done
   podman network rm "$network" >/dev/null 2>&1 || true
+  # Preserve named volumes on failure for investigation; never remove demo data.
 }
 trap 'cleanup; echo "Startup failed; diagnostics remain in runtime directory." >&2' EXIT
 trap 'exit 1' HUP INT TERM
@@ -68,12 +78,15 @@ printf 'CHAT_NATS_URL=tls://nats:4222\nCHAT_NATS_TOKEN=%s\nNODE_EXTRA_CA_CERTS=/
 printf '%s\n' 'synthetic-blocked-password-for-local-tests' > "$state/blocklist.txt"
 chmod 644 "$state/blocklist.txt"
 podman network create "$network" >/dev/null
-run() { part=$1; shift; podman run -d --name "$prefix-$part" --label fixit.local-integration=true --network "$network" --network-alias "$part" "$@" >/dev/null; }
-run postgres --env-file "$state/postgres.env" -p 127.0.0.1::5432 docker.io/library/postgres:17-alpine
-run mongo --env-file "$state/mongo.env" -v "$state/mongo-init.js:/docker-entrypoint-initdb.d/01-chat.js:ro,Z" docker.io/library/mongo:8.0
-run nats -p 127.0.0.1::4222 -v "$state/nats.conf:/etc/nats/nats-server.conf:ro,Z" -v "$state/nats-tls:/etc/nats/certs:ro,Z" docker.io/library/nats:2.14.10-alpine
+for part in postgres mongo nats attachments; do
+  podman volume create --label "fixit.local-profile=$profile" "$prefix-$part-data" >/dev/null
+done
+run() { part=$1; shift; podman run -d --name "$prefix-$part" --label fixit.local-integration=true --label "fixit.local-profile=$profile" --network "$network" --network-alias "$part" "$@" >/dev/null; }
+run postgres --env-file "$state/postgres.env" -p 127.0.0.1::5432 -v "$prefix-postgres-data:/var/lib/postgresql/data" docker.io/library/postgres:17-alpine
+run mongo --env-file "$state/mongo.env" -v "$prefix-mongo-data:/data/db" -v "$state/mongo-init.js:/docker-entrypoint-initdb.d/01-chat.js:ro,Z" docker.io/library/mongo:8.0
+run nats -p 127.0.0.1::4222 -v "$prefix-nats-data:/data" -v "$state/nats.conf:/etc/nats/nats-server.conf:ro,Z" -v "$state/nats-tls:/etc/nats/certs:ro,Z" docker.io/library/nats:2.14.10-alpine
 wait_for() { label=$1; shift; n=0; until "$@" >/dev/null 2>&1; do n=$((n+1)); if [ "$n" -ge 60 ]; then echo "$label readiness timed out" >&2; return 1; fi; sleep 1; done; }
-wait_for PostgreSQL podman exec "$prefix-postgres" pg_isready -U postgres
+wait_for PostgreSQL podman exec "$prefix-postgres" pg_isready -h 127.0.0.1 -U postgres
 pgport=$(podman port "$prefix-postgres" 5432/tcp | sed 's/.*://')
 case "$pgport" in ''|*[!0-9]*) exit 1;; esac
 DATABASE_URL="postgresql://postgres:$pg_admin@127.0.0.1:$pgport/postgres" npm run db:migrate
@@ -96,13 +109,14 @@ natsport=$(podman port "$prefix-nats" 4222/tcp | sed 's/.*://')
 case "$natsport" in ''|*[!0-9]*) exit 1;; esac
 FIXIT_NATS_PORT="$natsport" FIXIT_NATS_TOKEN="$nats_token" NODE_EXTRA_CA_CERTS="$certs/ca.crt" node infra/local/provision-nats.mjs
 run auth --env-file "$state/auth.env" -v "$state/blocklist.txt:/run/fixit/blocklist.txt:ro,Z" localhost/fixit-integration-auth
-run tickets --env-file "$state/tickets.env" -v "$state/tickets-trust/ca.crt:/run/fixit/ca.crt:ro,Z" localhost/fixit-integration-tickets
+run tickets --env-file "$state/tickets.env" -v "$prefix-attachments-data:/var/lib/fixit/attachments:U" -v "$state/tickets-trust/ca.crt:/run/fixit/ca.crt:ro,Z" localhost/fixit-integration-tickets
 run chat --env-file "$state/chat.env" -v "$state/chat-trust/ca.crt:/run/fixit/ca.crt:ro,Z" localhost/fixit-integration-chat
 for part in auth tickets chat; do
   case "$part" in auth) port=3001;; tickets) port=3002;; chat) port=4000;; esac
   wait_for "$part" podman exec "$prefix-$part" node -e "fetch('http://127.0.0.1:$port/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 done
-run nginx -p 127.0.0.1:8443:8443 -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 -e 'NGINX_ENVSUBST_FILTER=^NGINX_LOCAL_RESOLVERS$' -v "$root/infra/local/nginx.conf:/etc/nginx/templates/default.conf.template:ro,Z" -v "$state/nginx-tls:/etc/nginx/certs:ro,Z" -v "$root/apps/web/dist:/usr/share/nginx/html:ro,Z" docker.io/library/nginx:stable-alpine
+# Shared read-only artifacts must not be privately relabelled across profiles.
+run nginx -p "127.0.0.1:$gateway_port:8443" -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 -e 'NGINX_ENVSUBST_FILTER=^NGINX_LOCAL_RESOLVERS$' -v "$root/infra/local/nginx.conf:/etc/nginx/templates/default.conf.template:ro,z" -v "$state/nginx-tls:/etc/nginx/certs:ro,Z" -v "$root/apps/web/dist:/usr/share/nginx/html:ro,z" docker.io/library/nginx:stable-alpine
 wait_for NGINX curl --cacert "$certs/ca.crt" -fsS "$origin/health"
 trap - EXIT HUP INT TERM
 printf 'PASS: local integration gateway at %s\nSynthetic accounts: %s/accounts.json\n' "$origin" "$state"
