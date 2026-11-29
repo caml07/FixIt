@@ -27,6 +27,7 @@ NGINX es el punto de entrada HTTPS/WSS. Los servicios y MongoDB se comunican por
 FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/browser-smoke.mjs
 FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/admin-browser-smoke.mjs
 sh infra/local/rate-limit-smoke.sh
+FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" NODE_EXTRA_CA_CERTS="$PWD/.gate2-work/local-stack/runtime/certs/ca.crt" node infra/local/security-load-smoke.mjs
 ```
 
 Si Playwright requiere un Chromium instalado por separado, definir `FIXIT_CHROMIUM_PATH` con su ejecutable. El smoke usa cinco sesiones aisladas y la UI real: crea un ticket con PNG sintético, edita mientras está OPEN, rechaza edición obsoleta o posterior al claim, reasigna por Admin y verifica que el agente anterior pierde lecturas, historial y acceso a mensajes nuevos incluso con su socket abierto. El agente nuevo conversa y resuelve; el Reporter cierra sin recarga manual gracias a JetStream y WSS. También verifica timeline, CSRF, aislamiento entre reporters y publicación del outbox. Las capturas quedan en `runtime/evidence/`.
@@ -59,3 +60,5 @@ El script de arranque rechaza una ejecución si detecta el entorno anterior. Par
 - El certificado público de NATS debe ser legible por los usuarios no privilegiados de Tickets y Chat. Si TLS falla, el outbox conserva eventos pendientes y reintenta; no desactivar la validación del certificado. Chat reintenta el consumo y reconstruye el estado desde el snapshot autorizado.
 - La blocklist es sintética. Para producción, usar la fuente SecLists aprobada y revisar la configuración de red, roles, rate limiting por IP y certificados.
 - No se valida aquí Cloudflare, AWS, recuperación ante fallos del entorno desplegado ni capacidad de producción.
+
+El smoke HTTP de seguridad/carga usa únicamente las tres cuentas sintéticas `reporter`, `other`, `agent` existentes y un ticket de prueba propio del Reporter. No usa Admin, no crea tickets ni cambia contraseñas. Ejecuta 14 verificaciones negativas y 20 rondas de tres lecturas simultáneas, una ronda por segundo; registra códigos y percentiles, no credenciales ni contenidos. No representa una prueba de saturación ni certifica capacidad de producción. Si se cambia la contraseña de Admin, el archivo de credenciales inicial queda obsoleto; no restablecerlo automáticamente.
