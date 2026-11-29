@@ -45,12 +45,13 @@ for name in nginx nats; do
 done
 chmod 644 "$certs/"*.crt
 # Separate mount directories keep the CA private key out of every container.
-mkdir "$state/nginx-tls" "$state/nats-tls" "$state/tickets-trust"
+mkdir "$state/nginx-tls" "$state/nats-tls" "$state/tickets-trust" "$state/chat-trust"
 cp "$certs/nginx.crt" "$certs/nginx.key" "$state/nginx-tls/"
 cp "$certs/nats.crt" "$certs/nats.key" "$state/nats-tls/"
 cp "$certs/ca.crt" "$state/tickets-trust/"
-chmod 755 "$state/tickets-trust"
-chmod 644 "$state/tickets-trust/ca.crt"
+cp "$certs/ca.crt" "$state/chat-trust/"
+chmod 755 "$state/tickets-trust" "$state/chat-trust"
+chmod 644 "$state/tickets-trust/ca.crt" "$state/chat-trust/ca.crt"
 printf 'POSTGRES_PASSWORD=%s\n' "$pg_admin" > "$state/postgres.env"
 printf 'MONGO_INITDB_ROOT_USERNAME=localadmin\nMONGO_INITDB_ROOT_PASSWORD=%s\nCHAT_DB_PASSWORD=%s\n' "$mongo_admin" "$mongo_chat" > "$state/mongo.env"
 cat > "$state/mongo-init.js" <<'JS'
@@ -62,6 +63,7 @@ printf '\nauthorization { token: "%s" }\n' "$nats_token" >> "$state/nats.conf"
 printf 'AUTH_DATABASE_URL=postgresql://auth_local:%s@postgres:5432/postgres\nAUTH_PUBLIC_ORIGIN=%s\nAUTH_CSRF_KEY=%s\nAUTH_TICKETS_SERVICE_TOKEN=%s\nAUTH_CHAT_SERVICE_TOKEN=%s\nAUTH_PASSWORD_BLOCKLIST_FILE=/run/fixit/blocklist.txt\n' "$pg_auth" "$origin" "$csrf" "$tickets_token" "$chat_token" > "$state/auth.env"
 printf 'TICKETS_DATABASE_URL=postgresql://tickets_local:%s@postgres:5432/postgres\nAUTH_INTERNAL_URL=http://auth:3001\nTICKETS_AUTH_SERVICE_TOKEN=%s\nTICKETS_CHAT_SERVICE_TOKEN=%s\nTICKETS_PUBLIC_ORIGIN=%s\nTICKETS_ATTACHMENT_DIRECTORY=/var/lib/fixit/attachments\nTICKETS_NATS_URL=tls://nats:4222\nTICKETS_NATS_TOKEN=%s\nNODE_EXTRA_CA_CERTS=/run/fixit/ca.crt\n' "$pg_tickets" "$tickets_token" "$chat_token" "$origin" "$nats_token" > "$state/tickets.env"
 printf 'MONGO_URI=mongodb://chat:%s@mongo:27017/fixit_chat?authSource=fixit_chat\nAUTH_URL=http://auth:3001\nTICKETS_URL=http://tickets:3002\nCHAT_SERVICE_TOKEN=%s\nPUBLIC_ORIGIN=%s\n' "$mongo_chat" "$chat_token" "$origin" > "$state/chat.env"
+printf 'CHAT_NATS_URL=tls://nats:4222\nCHAT_NATS_TOKEN=%s\nNODE_EXTRA_CA_CERTS=/run/fixit/ca.crt\n' "$nats_token" >> "$state/chat.env"
 # Synthetic blocklist for local testing only; production needs the approved corpus.
 printf '%s\n' 'synthetic-blocked-password-for-local-tests' > "$state/blocklist.txt"
 chmod 644 "$state/blocklist.txt"
@@ -95,7 +97,7 @@ case "$natsport" in ''|*[!0-9]*) exit 1;; esac
 FIXIT_NATS_PORT="$natsport" FIXIT_NATS_TOKEN="$nats_token" NODE_EXTRA_CA_CERTS="$certs/ca.crt" node infra/local/provision-nats.mjs
 run auth --env-file "$state/auth.env" -v "$state/blocklist.txt:/run/fixit/blocklist.txt:ro,Z" localhost/fixit-integration-auth
 run tickets --env-file "$state/tickets.env" -v "$state/tickets-trust/ca.crt:/run/fixit/ca.crt:ro,Z" localhost/fixit-integration-tickets
-run chat --env-file "$state/chat.env" localhost/fixit-integration-chat
+run chat --env-file "$state/chat.env" -v "$state/chat-trust/ca.crt:/run/fixit/ca.crt:ro,Z" localhost/fixit-integration-chat
 for part in auth tickets chat; do
   case "$part" in auth) port=3001;; tickets) port=3002;; chat) port=4000;; esac
   wait_for "$part" podman exec "$prefix-$part" node -e "fetch('http://127.0.0.1:$port/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"

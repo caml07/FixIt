@@ -3,7 +3,7 @@ name: FixIt contract-first checks
 on:
   pull_request:
   push:
-    branches: [dev, main]
+    branches: [dev, main, local-integration]
 
 permissions:
   contents: read

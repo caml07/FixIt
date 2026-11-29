@@ -27,7 +27,7 @@ NGINX es el punto de entrada HTTPS/WSS. Los servicios y MongoDB se comunican por
 FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/browser-smoke.mjs
 ```
 
-Si Playwright requiere un Chromium instalado por separado, definir `FIXIT_CHROMIUM_PATH` con su ejecutable. El smoke usa la UI real y tres sesiones aisladas, crea un ticket con PNG sintético, comprueba asignación, chat bidireccional y persistencia, cierre, timeline, CSRF, aislamiento entre reporters y confirmación del outbox por JetStream. Las capturas quedan en `runtime/evidence/`.
+Si Playwright requiere un Chromium instalado por separado, definir `FIXIT_CHROMIUM_PATH` con su ejecutable. El smoke usa la UI real y tres sesiones aisladas, crea un ticket con PNG sintético, comprueba asignación y resolución sin recargar gracias a JetStream y WSS, chat bidireccional y persistencia, cierre, timeline, CSRF, aislamiento entre reporters y confirmación del outbox por JetStream. Las capturas quedan en `runtime/evidence/`.
 
 ## Detener
 
@@ -42,6 +42,6 @@ El script de arranque rechaza una ejecución si detecta el entorno anterior. Par
 ## Alcance y límites
 
 - Mantiene el contrato de acceso: los tickets disponibles muestran su resumen y la acción Claim; los detalles se consultan después de obtener la asignación.
-- El certificado público de NATS debe ser legible por el usuario no privilegiado de Tickets. Si TLS falla, el outbox conserva eventos pendientes y reintenta; no desactivar la validación del certificado.
+- El certificado público de NATS debe ser legible por los usuarios no privilegiados de Tickets y Chat. Si TLS falla, el outbox conserva eventos pendientes y reintenta; no desactivar la validación del certificado. Chat reintenta el consumo y reconstruye el estado desde el snapshot autorizado.
 - La blocklist es sintética. Para producción, usar la fuente SecLists aprobada y revisar la configuración de red, roles, rate limiting por IP y certificados.
-- No se valida aquí Cloudflare, AWS, recuperación ante fallos del entorno desplegado ni entrega al consumidor JetStream de Chat (pendiente de implementación).
+- No se valida aquí Cloudflare, AWS, recuperación ante fallos del entorno desplegado ni capacidad de producción.

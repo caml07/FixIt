@@ -91,7 +91,7 @@ try {
   await available.getByRole("button", { name: "Claim", exact: true }).click();
   await check(agent, title);
   await agent.getByText("Live", { exact: true }).waitFor({ timeout: 15000 });
-  await reporter.reload();
+  // Assignment must reach the still-open reporter page via JetStream and WSS.
   await reporter.getByText("Live", { exact: true }).waitFor({ timeout: 15000 });
   const first = "Synthetic reporter: network connection failed.";
   const reply = "Synthetic agent: checking the connection.";
@@ -119,7 +119,6 @@ try {
   await agent.getByRole("button", { name: "Save priority" }).isDisabled();
   await agent.getByRole("button", { name: "Start work" }).click();
   await agent.getByRole("button", { name: "Mark resolved" }).click();
-  await reporter.reload();
   await reporter.getByRole("button", { name: "Confirm & close" }).click();
   await reporter.getByText("Closed", { exact: true }).first().waitFor();
   assert.equal((await request(reporter, api)).data.status, "CLOSED");
