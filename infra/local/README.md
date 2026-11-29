@@ -25,9 +25,12 @@ NGINX es el punto de entrada HTTPS/WSS. Los servicios y MongoDB se comunican por
 
 ```sh
 FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/browser-smoke.mjs
+FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/admin-browser-smoke.mjs
 ```
 
 Si Playwright requiere un Chromium instalado por separado, definir `FIXIT_CHROMIUM_PATH` con su ejecutable. El smoke usa la UI real y tres sesiones aisladas, crea un ticket con PNG sintético, comprueba asignación y resolución sin recargar gracias a JetStream y WSS, chat bidireccional y persistencia, cierre, timeline, CSRF, aislamiento entre reporters y confirmación del outbox por JetStream. Las capturas quedan en `runtime/evidence/`.
+
+El smoke de administración usa el Admin inicial y crea un Reporter sintético adicional, comprueba la activación obligatoria, denegación de la API administrativa al Reporter, reset con revocación de sesión y desactivación/reactivación. Deja esa cuenta de prueba desactivada; nunca modifica las cuentas existentes ni captura contraseñas temporales. La pantalla real `/users` lista las cuentas desde Auth; solo permite crear Reporter y Support agent, y protege el Admin inicial. Las credenciales emitidas se muestran una vez y no se guardan en almacenamiento del navegador.
 
 ## Detener
 
