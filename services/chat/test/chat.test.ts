@@ -39,13 +39,11 @@ test("message notification outside room contains only IDs and excludes other rep
   const received = Promise.withResolvers<unknown>();
   agent.once("chat:notification", received.resolve);
   agent.on("chat:message", (value) => forbidden.push(value));
-  const ack = await sender
-    .timeout(2000)
-    .emitWithAck("chat:send", {
-      ticketId,
-      clientMessageId: randomUUID(),
-      body: "Synthetic message",
-    });
+  const ack = await sender.timeout(2000).emitWithAck("chat:send", {
+    ticketId,
+    clientMessageId: randomUUID(),
+    body: "Synthetic message",
+  });
   assert.equal(ack.ok, true);
   const notification = await Promise.race([
     received.promise,
