@@ -17,7 +17,7 @@
     "allowImportingTsExtensions": true
   },
   "include": [
-    "services/**/*.ts",
+    "services/auth/src/**/*.ts",
     "prisma.config.ts"
   ],
   "exclude": [
