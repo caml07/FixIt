@@ -23,6 +23,12 @@ BD externas. Tambien inicia el proceso real `server.ts` y verifica que su
 readiness interna rechaza solicitudes sin credencial y responde con la
 credencial de servicio y PostgreSQL disponible. `CONTAINER_ENGINE=docker`
 permite seleccionar Docker.
+Antes de la suite, verifica que el rol pueda insertar auditoria pero no
+modificarla, borrarla ni truncarla, que no lea tickets y que el script de roles
+revoque permisos antiguos al reaplicarse. Tambien comprueba que el script
+rechace privilegios de escritura heredados por `PUBLIC` u otro rol. Estas
+pruebas usan PostgreSQL desechable y no examinan los LOGIN, owners o grants de
+un entorno compartido.
 `npm run test:auth:security` ejecuta solo las pruebas unitarias sin BD.
 `node scripts/ci/check-apps.mjs` reproduce la CI de aplicaciones (incluye
 audit de dependencias de produccion).

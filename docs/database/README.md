@@ -38,6 +38,18 @@ Las restricciones `CHECK`, el indice `lower(email)` y el indice parcial de cola 
 - **Storage:** filesystem privado para desarrollo local; S3 privado cuando Cloud esté autorizado. El contrato no expone proveedor ni URLs. No se agrega MinIO como contenedor obligatorio ni un microservicio de archivos; una interfaz interna pequeña permite cambiar el adaptador. «Luz» fue únicamente un ejemplo, no una nueva categoría.
 - **Privilegios:** usar un rol DB de migracion distinto de los roles runtime. Auth hace DML solo en `auth.*`, Tickets solo en `tickets.*`; las FK cruzadas **no** justifican acceso a hashes. Los `GRANT` y credenciales de cada entorno se prepararan en operacion, no dentro de esta migracion.
 
+**Auditoria de cuentas — correccion autorizada por el usuario:** el rol
+`fixit_auth_runtime` necesita leer e insertar en `auth.account_audit`, pero no
+modificar, borrar, truncar ni crear triggers en esa tabla. El script operativo
+debe revocar los privilegios directos anteriores y fallar si siguen efectivos
+por `PUBLIC`, membresias u otros grants. Se eliminan las concesiones automaticas
+por esquema hechas por el owner que ejecuta el script; los objetos nuevos se
+deben revisar antes de conceder permisos explicitos. Los default privileges
+globales, los de otros owners y los LOGIN que heredan roles adicionales
+requieren revision del entorno. No se
+cambian la estructura, los datos, las rutas ni los privilegios de Tickets. El
+ajuste es local hasta la revision y autorizacion de aplicarlo en otro entorno.
+
 ## Verificacion y secuencia
 
 **Evidencia adicional 16 nov (sin código del producto ni recursos AWS):** se reejecutó PostgreSQL 17 efímero, sin red, usando `podman run --rm --network none` y `tmpfs`. Dos transacciones concurrentes ejecutaron la cadena `UPDATE` condicionado de ticket + `ticket_timeline` + `outbox` en un solo statement SQL; la ganadora produjo `1|1|1` y la perdedora `0|0|0`. Persistieron un ticket versión 2, una entrada timeline y una outbox. Un segundo caso con evento outbox inválido activó un `CHECK` y produjo **rollback integral**: ticket `OPEN` versión 1, sin timeline ni outbox.
