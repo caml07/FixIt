@@ -86,6 +86,30 @@ test("a startup timeout finds only the named and labelled test container", async
   assert.equal(calls.filter((args) => args[0] === "rm").length, 1);
 });
 
+test("fixture waits for final TCP PostgreSQL before creating roles", async () => {
+  const calls = [];
+  let readinessChecks = 0;
+  function fakeDocker(args) {
+    calls.push(args);
+    if (args[0] === "create") return "owned-container";
+    if (args.includes("pg_isready")) {
+      assert.deepEqual(args.slice(2), ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]);
+      if (readinessChecks++ === 0) throw new Error("final server not ready");
+    }
+    if (args[0] === "port") return "127.0.0.1:12345";
+    return "";
+  }
+  try {
+    await createDatabase(fakeDocker);
+    assert.equal(readinessChecks, 2);
+    const ready = calls.findLastIndex(args => args.includes("pg_isready"));
+    const roles = calls.findIndex(args => args.includes("psql"));
+    assert.ok(roles > ready);
+  } finally {
+    await cleanup(fakeDocker);
+  }
+});
+
 test("a create timeout recovers a container without a returned ID", async () => {
   const calls = [];
   let scans = 0;

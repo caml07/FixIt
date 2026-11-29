@@ -28,20 +28,22 @@ export async function createDatabase(dockerRun = run) {
     dockerRun(["start", containerId]);
     for (let attempt = 0; attempt < 60; attempt++) {
       try {
-        run(["exec", containerId, "pg_isready", "-U", "postgres"]);
+        // The entrypoint's initialization server accepts Unix sockets only.
+        // Wait for TCP on the final server before provisioning runtime roles.
+        dockerRun(["exec", containerId, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]);
         break;
       } catch (error) {
         if (attempt === 59) throw error;
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
     }
-    const address = run(["port", containerId, "5432/tcp"]);
+    const address = dockerRun(["port", containerId, "5432/tcp"]);
     const match = /^127\.0\.0\.1:(\d+)$/.exec(address);
     if (!match) throw new Error("Invalid loopback port");
     const port = match[1];
     const adminUrl = `postgresql://postgres:${password}@127.0.0.1:${port}/postgres`;
     const sql = `CREATE ROLE tickets_owner LOGIN PASSWORD '${password}'; ALTER DATABASE postgres OWNER TO tickets_owner; GRANT CREATE ON DATABASE postgres TO tickets_owner; CREATE ROLE tickets_runtime LOGIN PASSWORD '${runtimePassword}';`;
-    run(["exec", containerId, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", sql]);
+    dockerRun(["exec", "-i", containerId, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1"], { input: sql });
     const ownerUrl = `postgresql://tickets_owner:${password}@127.0.0.1:${port}/postgres`;
     return { adminUrl, ownerUrl, runtimeUrl: `postgresql://tickets_runtime:${runtimePassword}@127.0.0.1:${port}/postgres`, containerId };
   } catch (error) {
