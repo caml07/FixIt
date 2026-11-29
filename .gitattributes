@@ -1,3 +1,6 @@
 *.pdf binary
 services/chat/**/*.ts text eol=lf
 services/chat/**/*.mjs text eol=lf
+apps/web/**/*.ts text eol=lf
+apps/web/**/*.tsx text eol=lf
+apps/web/**/*.mjs text eol=lf
