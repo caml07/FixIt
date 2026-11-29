@@ -1,9 +1,11 @@
 # FixIt — CONTEXT
 
-> Ultima revision: 26 de noviembre de 2026 (America/Managua).
+> Ultima revision: 29 de noviembre de 2026 (America/Managua).
 > Documento de continuidad para el equipo y asistentes que retomen el repositorio.
 > El estado verificable y los cambios aprobados por el equipo están en los
 > documentos enlazados. Este archivo **no aprueba gates ni ADR por sí mismo**.
+
+**Punto de continuidad vigente (29 nov):** leer primero [HANDOFF](HANDOFF.md). La rama `local-integration` integra producto real, contrato propuesto 0.6.0, UI, JetStream, seguridad y persistencia verificada en un perfil aislado. CI de `30d96f3` verde en cuatro jobs. Demo 8443 activo; recovery 9443 detenido con datos preservados. Próximo bloque: backup/restore real aislado y solo después migración del demo con autorización. No AWS/Fargate. Las notas anteriores se conservan como historial; el handoff y los gates prevalecen para el estado actual.
 
 **Actualizacion Auth (23 nov 2026):** Rina publico `2f51830` en `feat/auth` reutilizando el prototipo. El usuario autorizo corregir y publicar sobre esa rama; `88f9b7d` contiene las correcciones y runbook, con CI local PASS y 0 alertas de npm audit. Se conserva `dev` como documentacion/contratos (sin merge de codigo). Ver [018.Auth-Handoff](docs/018.Auth-Handoff.md) para evidencias, pendientes y continuidad de Chat + React. G4 sigue abierto. No se modifico `feat/chat-ui` ni se crearon recursos AWS.
 

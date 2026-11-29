@@ -1,0 +1,59 @@
+# FixIt — Handoff de integración local
+
+**Corte:** 29 de noviembre de 2026, America/Managua. Punto de pausa deliberado del usuario. No iniciar despliegue ni implementar nuevos cambios solo por leer este documento.
+
+## Retomar aquí
+
+- Reanudar el worktree de Magia `/home/caml/.codex/worktrees/aefb/FixIt`, rama `local-integration`, que sigue a `origin/local-integration`. Base técnica verificada: `30d96f3`. Este handoff es posterior y solo documental.
+- Usar `cam-route` (Deep para cambios transversales), `fixit-contract-first`, `fixit-ci-handoff`, TDD y `no-commit-secrets`. Leer primero [CONTEXT](CONTEXT.md), [gates](docs/011.Gates.md), [evidencia académica](docs/019.Local-Verification.md), [seguridad](docs/012.G3-Security-Consistency.md) y [runbook local](infra/local/README.md).
+- Verificar `git status -sb`, `git fetch origin`, estado de CI y contenedores antes de operar. No resetear worktrees ajenos. `dev` sigue siendo la línea de contratos/documentación y `main` no se modifica. No fusionar ramas sin autorización y revisión del equipo. El usuario autorizó commits atómicos y push de cambios locales verificados en esta rama.
+- **Sin AWS/Fargate por ahora.** Usuario quiere probar sobre su hardware primero. No crear recursos, cambiar permisos cloud ni usar datos institucionales.
+
+## Estado real al cierre
+
+CI [46240635201](https://github.com/caml07/FixIt/actions/runs/46240635201), commit `30d96f3`: cuatro jobs SUCCESS (paquetes, documentación/OpenAPI, imagen Auth, migraciones PG17). El fallo anterior de inicialización PG fue corregido en `8f44eba` esperando TCP y aplicando todas las migraciones.
+
+| Entorno | Estado | Datos |
+| --- | --- | --- |
+| Demo `https://localhost:8443` | 7 contenedores activos, health OK | Cuentas y tickets del usuario; **no recrear** |
+| Recovery `https://localhost:9443` | 7 contenedores detenidos normalmente | 4 volúmenes nombrados y datos sintéticos preservados |
+
+Prefijos: `fixit-integration-*` y `fixit-recovery-*`; cada uno tiene red propia. El demo es anterior al cambio de volúmenes nombrados. PostgreSQL/Mongo/NATS pueden usar volúmenes anónimos y adjuntos pueden estar en la capa escribible de Tickets: inspeccionar antes de migrar. No hacer `podman rm -v`, prune, reset ni volver a ejecutar start.sh sobre recursos existentes. No borrar ni rotar credenciales sin indicación. Los certificados locales duran siete días; comprobar vigencia. Reanudar recovery según el runbook, no reseedear.
+
+Credenciales exclusivamente locales: `.gate2-work/local-stack/runtime/accounts.json` (demo) y `.gate2-work/recovery/runtime/accounts.json` (recovery), modo 0600 e ignorados por Git. No copiar valores a chats, docs o logs. Las contraseñas de usuarios activados pueden haber cambiado respecto al archivo inicial. Admin del demo fue actualizado en el archivo local por solicitud del usuario y verificado en Chromium. Cuentas nominales demo: Admin ADMIN, Rina y Valeria SUPPORT_AGENT, Eduardo REPORTER; cuentas de smoke separadas. No modificar cuentas nominales para pruebas.
+
+## Qué está implementado
+
+- Auth: sesiones opacas, RBAC, Argon2id/blocklist, CSRF/Origin, activación y cambio personal con confirmación y visibilidad, administración y revocación. Propuesta 0.6.0 agrega cambio personal y auditoría PASSWORD_CHANGED. Cuota por correo y presupuesto colectivo por peer para NAT universitario; gateway y UI 429.
+- Tickets: intake/evidencia, edición OPEN, claim, prioridad oficial, reasignación Admin de ASSIGNED/IN_PROGRESS, timeline, resolución y cierre. El agente anterior pierde nuevas lecturas/envíos; información previamente vista no se puede borrar retroactivamente.
+- Chat: Mongo, Socket.IO, permisos actuales, JetStream durable, proyección idempotente, snapshot/reconciliación, avisos mínimos. UI React integrada y vistas de error; Swagger de consulta en `/api-docs/` (22 rutas públicas/25 operaciones, sin internos).
+- Últimas pruebas por componente: Auth 21, Tickets 24, Chat 20, React 59 = 124 aprobadas, 5 skips opcionales. Cobertura líneas 94.30%, 94.58%, 97.18%, 66.07% respectivamente (denominadores distintos; E2E no instrumentado). 26 comprobaciones Red Team acotadas y 14 negativas previas; sin certificación integral.
+- Recuperación: Chromium E2E PASS en recovery, recreación de Tickets/PG/Mongo/NATS conservó ticket, sesión, timeline, historial, adjunto SHA-256 y durable; outbox 0. Carga 300/300 HTTP 200, cinco usuarios, 10 req/s, 30 s, P95 20.99 ms. No es saturación, RTO total ni prueba de pérdida de disco.
+- Evidencia y rúbrica en [019](docs/019.Local-Verification.md); capturas locales en `.gate2-work/local-stack/runtime/evidence/` y `.gate2-work/recovery/runtime/evidence/`. Revisarlas antes de compartir; no publicar secretos.
+
+## Orden recomendado al volver
+
+1. **Backups y restore real (G2/G3):** empezar únicamente en recovery, no demo. Inventariar almacenamiento; diseñar backup consistente para PostgreSQL, MongoDB, adjuntos y estado JetStream, con manifest/checksums, permisos y retención. Restaurar en una tercera instancia desechable aislada, verificar login/sesión según política, tickets, mensajes, timeline, adjuntos y reconciliación. Distinguir recrear contenedor con volumen de restaurar desde backup. Documentar comandos, resultados y límites. Antes de cambios destructivos validar etiquetas y que ningún volumen sea del demo.
+2. **Migración demo a volúmenes nombrados:** solo tras restore verificado y acuerdo del usuario para una ventana de parada. Respaldar primero, inventariar mounts, conservar credenciales y datos, comprobar hash/contadores y plan de rollback. No sustituir el demo por el recovery ni recrear Tickets perdiendo archivos.
+3. **Revisión de equipo / G1:** confirmar con Rina propuesta 0.6.0 (su rama origin/feat/auth estaba en 0.5.0, `6be8832`); Valeria Tickets `1d082c3`; Chat `dcd88d2`; UI `0b18e85`; dev `e223405` al corte. Revisar nuevo contrato de confirmación obligatorio, auditoría, cuotas NAT, avisos y dependencias; plan de reconciliación sin fusionar indiscriminadamente. No declarar ratificación inexistente.
+4. **G2/G3 restantes:** carga representativa más larga y límites de contenedores, fallos de dependencias/carreras residuales, visualización tras reasignación, errores gateway 502/504 vs 503 contractual, revisión SQL/NoSQL y adjuntos más amplia. IP real Cloudflare→NGINX→Auth con proxies explícitamente confiables, contadores distribuidos y bloqueo dirigido pendientes; no simular garantías cloud.
+5. **G4/G0:** completar casos instrumentados web y skips relevantes, preparar/ensayar defensa y evidencias docentes, contrastar la rúbrica y ratificar con equipo. Gates formales aún no cerrados.
+6. **G5:** aplazado por instrucción del usuario. Solo tras nueva autorización y revisión del estado real de AWS, costos, IAM, backups y red. No inferir que recursos cloud históricos siguen iguales.
+
+## Comandos de verificación
+
+En este worktree existe Node 24 local en `.gate2-work/bin`; si es necesario anteponerlo a PATH. Usar dependencias ya instaladas o instalar según runbook. Adaptador local `.gate2-work/bin/podman-local-wrapper.py` para fixtures que esperan sintaxis Docker; no versionado.
+
+```sh
+git status -sb
+gh run list --branch local-integration --limit 3
+export PATH="$PWD/.gate2-work/bin:$PATH"
+node scripts/ci/check-docs.mjs
+node scripts/ci/check-contract.mjs
+# Pruebas completas y cobertura: ver runbook; usar bases desechables.
+# Antes de cada commit:
+node /home/caml/.agents/skills/no-commit-secrets/scripts/scan-staged.cjs --path "$PWD"
+git diff --cached --check
+```
+
+**Prompt para otro chat:** «Retomemos FixIt con Magia desde HANDOFF.md de local-integration, en el worktree existente. Empieza por backups y restore verificado en recovery aislado, sin tocar el demo ni AWS. Sigue CamRoute, tests y commits atómicos.»
