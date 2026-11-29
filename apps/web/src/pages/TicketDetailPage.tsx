@@ -851,7 +851,7 @@ function TicketDetailView({
 export function TicketDetailPage() {
   const { ticketId = "" } = useParams();
   const { state } = useAuth();
-  const { loadTicket, loadEvents, isPreview } = useTickets();
+  const { loadTicket, loadEvents, isPreview, ticketSignal } = useTickets();
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [events, setEvents] = useState<ActivityItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -883,6 +883,41 @@ export function TicketDetailPage() {
   const reloadAll = useCallback(async () => {
     await Promise.all([reloadTicket(), reloadEvents().catch(() => undefined)]);
   }, [reloadEvents, reloadTicket]);
+
+  useEffect(() => {
+    if (
+      !ticketSignal ||
+      (ticketSignal.ticketId !== null && ticketSignal.ticketId !== ticketId)
+    )
+      return;
+    let active = true;
+    loadTicket(ticketId)
+      .then((updated) => {
+        if (!active) return;
+        setTicket((current) =>
+          current?.id === updated.id && (current.version ?? 0) > (updated.version ?? 0)
+            ? current
+            : updated,
+        );
+        setError(null);
+      })
+      .catch((cause) => {
+        if (active) setError(cause);
+      });
+    loadEvents(ticketId)
+      .then((items) => {
+        if (active) {
+          setEvents(items);
+          setEventsError(null);
+        }
+      })
+      .catch((cause) => {
+        if (active) setEventsError(cause);
+      });
+    return () => {
+      active = false;
+    };
+  }, [ticketSignal, ticketId, loadTicket, loadEvents]);
 
   useEffect(() => {
     let active = true;

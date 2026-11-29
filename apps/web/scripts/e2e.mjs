@@ -34,7 +34,8 @@ try {
   await login(page, "Support agent");
   await page.getByRole("heading", { name: "Support inbox" }).waitFor();
   await page
-    .getByRole("row").filter({ hasText: "Cannot access the shared course drive" })
+    .getByRole("row")
+    .filter({ hasText: "Cannot access the shared course drive" })
     .waitFor();
   await shot(page, "desktop.png");
   await page.getByRole("tab", { name: /Assigned to me/ }).click();
@@ -91,7 +92,11 @@ try {
   await mobile.getByRole("heading", { name: newSubject }).waitFor();
   await mobile.getByText("Conversation opens after assignment").waitFor();
   await page.goto(`${base}/inbox`);
-  await page.getByRole("row").filter({ hasText: newSubject }).getByRole("button", { name: "Claim", exact: true }).click();
+  await page
+    .getByRole("row")
+    .filter({ hasText: newSubject })
+    .getByRole("button", { name: "Claim", exact: true })
+    .click();
   await page.getByText("Live", { exact: true }).waitFor();
   const admin = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const adminPage = await admin.newPage();

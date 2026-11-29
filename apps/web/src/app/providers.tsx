@@ -3,9 +3,11 @@ import {
   type PropsWithChildren,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from "react";
+import { io } from "socket.io-client";
 import { useMountEffect } from "../hooks/useMountEffect";
 import { ApiError } from "../lib/api";
 import { authApi } from "../lib/auth";
@@ -136,6 +138,7 @@ interface TicketsContextValue {
   categories: TicketCategory[];
   categoriesError: unknown | null;
   isPreview: boolean;
+  ticketSignal: { ticketId: string | null; version: number } | null;
   refresh: () => Promise<void>;
   loadTicket: (ticketId: string) => Promise<Ticket>;
   loadEvents: (ticketId: string) => Promise<ActivityItem[]>;
@@ -159,7 +162,10 @@ export function TicketsProvider({ children, user }: PropsWithChildren<{ user: Us
   const [error, setError] = useState<unknown | null>(null);
   const [categories, setCategories] = useState<TicketCategory[]>(categoryOptions);
   const [categoriesError, setCategoriesError] = useState<unknown | null>(null);
+  const [ticketSignal, setTicketSignal] =
+    useState<TicketsContextValue["ticketSignal"]>(null);
   const { expireSession } = useAuth();
+  const { showToast } = useToast();
 
   const withAuthFailure = useCallback(
     async <T,>(operation: () => Promise<T>): Promise<T> => {
@@ -195,6 +201,50 @@ export function TicketsProvider({ children, user }: PropsWithChildren<{ user: Us
       setIsLoading(false);
     }
   }, [user, withAuthFailure]);
+
+  useEffect(() => {
+    if (isPreviewTickets()) return;
+    const socket = io({
+      path: "/socket.io",
+      transports: ["websocket"],
+      withCredentials: true,
+    });
+    let connectedBefore = false;
+    socket.on("connect", () => {
+      if (connectedBefore) {
+        setTicketSignal({ ticketId: null, version: 0 });
+        void refresh().catch(() => undefined);
+      }
+      connectedBefore = true;
+    });
+    socket.on("ticket:updated", (signal: { ticketId: string; version: number }) => {
+      if (
+        !signal ||
+        typeof signal.ticketId !== "string" ||
+        !Number.isSafeInteger(signal.version) ||
+        signal.version < 1
+      )
+        return;
+      setTicketSignal(signal);
+      void refresh().catch(() => undefined);
+      showToast("Ticket activity updated.", "info");
+    });
+    socket.on(
+      "chat:notification",
+      (signal: { ticketId: string; messageId: string }) => {
+        if (
+          !signal ||
+          typeof signal.ticketId !== "string" ||
+          typeof signal.messageId !== "string"
+        )
+          return;
+        showToast("New message in a ticket.", "info");
+      },
+    );
+    return () => {
+      socket.disconnect();
+    };
+  }, [refresh, showToast]);
 
   useMountEffect(() => {
     let active = true;
@@ -320,6 +370,7 @@ export function TicketsProvider({ children, user }: PropsWithChildren<{ user: Us
       categories,
       categoriesError,
       isPreview: isPreviewTickets(),
+      ticketSignal,
       refresh,
       loadTicket,
       loadEvents,
@@ -342,6 +393,7 @@ export function TicketsProvider({ children, user }: PropsWithChildren<{ user: Us
       loadTicket,
       refresh,
       tickets,
+      ticketSignal,
       uploadAttachment,
       updatePriority,
       updateStatus,
