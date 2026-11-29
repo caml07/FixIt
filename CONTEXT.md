@@ -13,6 +13,13 @@
 
 **Actualización UI/UX (25 nov 2026):** el usuario eligió dirección visual **B** (descrita en la sesión como *Campus / Warm*), prioridad equivalente para desktop y mobile, e interfaz en inglés. El brief [.impeccable/surfaces/fixit-workspace.md](.impeccable/surfaces/fixit-workspace.md) quedó **aprobado como base de UX/UI para la interfaz funcional**. El usuario confirmó documentar los recorridos en [017.UI-Flows](docs/017.UI-Flows.md), con diagramas Mermaid de autenticación, Reporter, Support Inbox, Ticket Detail, Admin y ciclo de vida. El Support Inbox usa pestañas **Available / Assigned to me**; Activity queda separado de Chat; Location y Equipment viven en **Additional details (optional)** colapsable. La fuente de verdad de producto para Impeccable es [PRODUCT.md](PRODUCT.md). El frontend se desarrolla exclusivamente en feat/ui; la revisión técnica del equipo sigue pendiente.
 
+**Actualización G1 (29 nov):** propuesta consolidada 0.6.0 promovida
+a dev exclusivamente como contrato y migración, con smoke SQL actualizado.
+Leer [G1 §0](docs/010.G1-Contracts.md#0-contrato-consolidado-y-revision-coordinada)
+para comparación, C-01–C-08 y adopción coordinada. Rina y Valeria aún no
+ratifican; no declarar G1 PASS ni fusionar implementación. Las pruebas reales
+están en local-integration. Las notas anteriores conservan valor histórico.
+
 ## Qué es FixIt
 
 Proyecto universitario de **IT Help Desk** para gestionar incidentes de TI

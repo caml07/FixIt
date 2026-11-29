@@ -2,12 +2,20 @@
 
 **Estado (26 nov 2026):** la migración aditiva `20261126000100_ticket_intake_and_evidence` forma parte de la baseline Contract-First 0.2.0 congelada por el usuario para implementación. `check-docs`, `check-contract`, Redocly 2.79.0 (5 advertencias existentes), `prisma validate` 7.10.1 y `check-migration.sh` pasan; este último aplica baseline + delta y prueba backfill, prioridad, timeline y restricciones de adjuntos en PostgreSQL 17 efímero. Además, `prisma migrate deploy` aplicó las **2 migraciones** en otra PostgreSQL 17 desechable y `migrate status` informó `Database schema is up to date`; `prisma migrate diff --from-migrations ... --to-schema ... --script --exit-code` devuelve **migración vacía** usando un shadow DB temporal. **Nada se ha aplicado a una base compartida**; los `CHECK`/índices especiales siguen requiriendo revisión SQL independiente. La revisión técnica de Valeria/Rina sigue pendiente; la baseline quedó registrada en `dev`. `services/chat` tiene un primer slice local; Tickets/React y la integración real de Auth/Tickets aún no están implementados. G1 sigue sin PASS.
 
+**Actualización 29 nov:** propuesta 0.6.0 en dev para ratificación del equipo.
+Se añade únicamente el CHECK de auditoría PASSWORD_CHANGED mediante una
+tercera migración aditiva; Prisma y las dos migraciones originales no cambian.
+El smoke de PostgreSQL 17 comprueba migraciones y acciones de auditoría,
+sin tocar bases compartidas. Ver [G1 §0](../010.G1-Contracts.md#0-contrato-consolidado-y-revision-coordinada).
+El estado del 26 nov anterior es histórico.
+
 ## Archivos y autoridad
 
 - [schema.prisma](schema.prisma): modelo de Prisma ORM **7.10.1** con una PostgreSQL y esquemas `auth`/`tickets`, y nombre/ON UPDATE de las 12 FK alineados con SQL. Versiones de prueba fijadas en el lockfile de `prototype/auth-g4` (sin lockfile en `dev`); el cliente generado no forma parte de esta rama documental.
 - [migrations/20261115000100_initial/migration.sql](migrations/20261115000100_initial/migration.sql): **una unica migracion inicial manual, adoptada por Prisma Migrate**, con 3NF/FK, `CHECK`, indice `lower(email)`, indices parciales y categorias semilla. `npm run db:migrate` pasa en PostgreSQL 17 de prueba con `DATABASE_URL`; queda registrada en `_prisma_migrations`. No duplicar migradores ni generar segunda migracion inicial con `db push`.
 - [migrations/20261126000100_ticket_intake_and_evidence/migration.sql](migrations/20261126000100_ticket_intake_and_evidence/migration.sql): delta aditiva para urgencia, prioridad y adjuntos múltiples. Backfill de tickets existentes a `NORMAL`; no modificar la migración inicial.
-- [../openapi.json](../openapi.json): contrato REST público e interno de la baseline 0.2.0 congelada. Las rutas `/internal/v1` están marcadas con `x-internal` y **no** deben aparecer en el reverse proxy público. El contrato de Socket.IO sigue en [../010.G1-Contracts.md](../010.G1-Contracts.md).
+- [migrations/20261129000100_personal_password_change/migration.sql](migrations/20261129000100_personal_password_change/migration.sql): amplía el CHECK de auditoría para PASSWORD_CHANGED; no reescribe migraciones anteriores.
+- [../openapi.json](../openapi.json): contrato REST público e interno 0.6.0 propuesto. Las rutas `/internal/v1` están marcadas con `x-internal` y **no** deben aparecer en el reverse proxy público. El contrato de Socket.IO sigue en [../010.G1-Contracts.md](../010.G1-Contracts.md).
 
 ## Tercera forma normal
 
