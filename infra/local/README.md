@@ -27,6 +27,7 @@ NGINX es el punto de entrada HTTPS/WSS. Los servicios y MongoDB se comunican por
 FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/browser-smoke.mjs
 FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/admin-browser-smoke.mjs
 sh infra/local/rate-limit-smoke.sh
+FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/swagger-browser-smoke.mjs
 FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" NODE_EXTRA_CA_CERTS="$PWD/.gate2-work/local-stack/runtime/certs/ca.crt" node infra/local/security-load-smoke.mjs
 ```
 
@@ -62,3 +63,9 @@ El script de arranque rechaza una ejecución si detecta el entorno anterior. Par
 - No se valida aquí Cloudflare, AWS, recuperación ante fallos del entorno desplegado ni capacidad de producción.
 
 El smoke HTTP de seguridad/carga usa únicamente las tres cuentas sintéticas `reporter`, `other`, `agent` existentes y un ticket de prueba propio del Reporter. No usa Admin, no crea tickets ni cambia contraseñas. Ejecuta 14 verificaciones negativas y 20 rondas de tres lecturas simultáneas, una ronda por segundo; registra códigos y percentiles, no credenciales ni contenidos. No representa una prueba de saturación ni certifica capacidad de producción. Si se cambia la contraseña de Admin, el archivo de credenciales inicial queda obsoleto; no restablecerlo automáticamente.
+
+### Swagger UI (G4)
+
+`https://localhost:8443/api-docs/` muestra la referencia pública de OpenAPI 0.6.0 (22 rutas / 25 operaciones). `npm run build` en `apps/web` genera los archivos desde el contrato canónico; no se mantiene una segunda especificación manual. Se omiten `/internal/v1` y el esquema serviceBearer; el portal es de solo lectura, sin Try it out, sin CDN, validador remoto ni persistencia de autorización. NGINX aplica CSP específica y 404 para archivos ausentes. El contrato completo sigue en `docs/openapi.json` para el equipo. No habilitar este portal en Cloud sin revisión explícita de la exposición.
+
+Dependency RFC: `swagger-ui-dist@5.36.0` (Apache-2.0) fijado como devDependency y en lockfile, usado para generar recursos estáticos de documentación sin nuevo servicio. Se conservan LICENSE/NOTICE. Alternativa: HTML manual o CDN; descartadas por duplicación y dependencia externa, respectivamente. `npm audit --audit-level=high` reportó 0 vulnerabilidades. Su dependencia transitiva `@scarf/scarf` tiene postinstall de telemetría; mantener `SCARF_ANALYTICS=false` al instalar (CI configurada; npm local bloqueó ese script). Revisión de dependencia por equipo pendiente.
