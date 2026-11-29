@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { ApiErrorState, apiErrorPresentation } from "../components/ApiErrorState";
-import { ApiError } from "../lib/api";
+import { ApiError, apiErrorMessage, readData } from "../lib/api";
 
 describe("API error recovery views", () => {
   it.each([
@@ -71,6 +71,27 @@ describe("API error recovery views", () => {
       </MemoryRouter>,
     );
     expect(screen.getByText("Wait 8 seconds before trying again.")).toBeTruthy();
+  });
+
+  it.each([502, 503, 504])(
+    "preserves an uncertain mutation on gateway HTTP %s",
+    async (status) => {
+      const response = new Response("<html>Gateway unavailable</html>", {
+        status,
+        headers: { "content-type": "text/html" },
+      });
+      const failure = await readData(response).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ApiError);
+      expect((failure as ApiError).status).toBe(status);
+      expect(apiErrorMessage(failure, "")).toMatch(/change was not confirmed/i);
+      expect(apiErrorMessage(failure, "")).toMatch(/refresh/i);
+    },
+  );
+
+  it("treats a lost mutation response as uncertain", () => {
+    expect(apiErrorMessage(new TypeError("fetch failed"), "")).toMatch(
+      /change was not confirmed/i,
+    );
   });
 
   it("distinguishes a network failure from an API response", () => {

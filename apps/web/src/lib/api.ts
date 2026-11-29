@@ -109,11 +109,11 @@ export function apiErrorMessage(cause: unknown, fallback: string): string {
       return "This ticket changed. Refresh it before trying again.";
     if (cause.status === 422) return "Check the information and try again.";
     if (cause.status === 429) return "Too many requests. Wait a moment and try again.";
-    if (cause.status === 503)
-      return "FixIt is temporarily unavailable. Your change was not confirmed; refresh the ticket before trying again.";
+    if ([502, 503, 504].includes(cause.status))
+      return "FixIt is temporarily unavailable. Your change was not confirmed; refresh the ticket or request list before trying again.";
     return cause.message;
   }
   if (cause instanceof TypeError)
-    return "Could not reach FixIt. Check your connection and try again.";
+    return "Could not reach FixIt. Your change was not confirmed; check your connection and refresh the ticket or request list before trying again.";
   return cause instanceof Error ? cause.message : fallback;
 }
