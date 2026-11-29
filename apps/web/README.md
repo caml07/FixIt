@@ -1,72 +1,80 @@
 # FixIt web workspace
 
-React, TypeScript, Vite, React Router and Socket.IO client. Local preview on feat/ui. The Chat source stays on feat/chat; neither feature is merged into dev. The UI communicates with the actual Chat Service and MongoDB; Auth and Tickets are development fixtures. No real institutional credentials or AWS resources are required.
+React, TypeScript, Vite, React Router and Socket.IO client. The UI feature remains independently reviewable on `feat/ui`; it is not merged into `dev`. Service code remains owned by the Auth, Tickets and Chat feature branches. This package can run against synthetic preview fixtures or the real same-origin API without changing its components.
 
-## Run locally
+## Runtime modes
 
-From the feat/ui checkout, with Node 24+ and Podman, use a separate checkout of feat/chat for the optional local preview:
+### Synthetic preview
+
+The default Vite development mode keeps Auth and Tickets on synthetic fixtures. Chat uses its local preview service and disposable MongoDB:
+
 ```sh
-git worktree add --detach ../fixit-chat-preview feat/chat
+git fetch origin
+git worktree add --detach ../fixit-chat-preview origin/feat/chat
 (cd ../fixit-chat-preview/services/chat && npm ci)
 (cd apps/web && npm ci)
 FIXIT_CHAT_DIR="$(realpath ../fixit-chat-preview/services/chat)" bash apps/web/scripts/preview-local.sh
 ```
 
-Open http://localhost:5173. The local script starts Mongo in a disposable Podman container, fixtures on loopback port 4001, Chat on loopback port 4000, and Vite on port 5173. Stop with Ctrl+C. The preview script cleans up only its own processes/container; its Mongo data is ephemeral across stack restarts, while messages persist across browser refresh and service operations during the run. Use the separate Compose setup documented in services/chat/README.md on feat/chat for the persistent-volume workflow. The preview is optional and does not merge or change either feature branch.
+Open `http://localhost:5173`. The preview script starts MongoDB in a disposable Podman container, fixture endpoints on loopback port 4001, Chat on loopback port 4000, and Vite on port 5173. Stop with Ctrl+C. Its data is ephemeral; it does not touch AWS or institutional accounts. Never expose synthetic credentials or the preview server outside localhost.
 
-The login page offers Reporter, Support Agent, and Administrator sample accounts. These use fixed synthetic credentials; they are NOT a production authentication mechanism. Do not expose the preview to external networks.
+### Real local services
+
+Set the following in `apps/web/.env.local` when a local NGINX reverse proxy is running. The committed `.env.example` documents the names and safe local defaults; `.env.local` is ignored by Git.
+
+```dotenv
+VITE_AUTH_MODE=real
+VITE_TICKETS_MODE=real
+FIXIT_AUTH_TARGET=https://localhost:8443
+FIXIT_CHAT_TARGET=https://localhost:8443
+FIXIT_PUBLIC_ORIGIN=https://localhost:8443
+```
+
+The browser should use one origin (`https://localhost:8443`). NGINX routes `/api/v1/auth` to Auth, `/api/v1/tickets` and `/api/v1/categories` to Tickets, `/api/v1/chat` and `/socket.io` to Chat, and never exposes `/internal/v1`. `FIXIT_PUBLIC_ORIGIN` must match the origin configured in Auth and Tickets. Vite's proxy is for local development only; it is not the deployment reverse proxy.
+
+The UI now:
+
+- Uses real Auth session/login/password activation/logout envelopes and distinguishes an expired session (401) from an unavailable Auth service (5xx).
+- Loads role-scoped ticket lists: `mine` for reporters, `available` plus `assigned` for support agents, and `all` for administrators. It follows list cursors and does not fabricate reporter/assignee identities that the summary contract does not expose.
+- Fetches the authorized full ticket and audit timeline before rendering ticket details. The Activity rail is backed by `GET /tickets/{id}/events`, not seeded history.
+- Loads Chat history from the real messages endpoint with cursor pagination, joins the room only after assignment, and reconnects when an OPEN ticket becomes assigned. Socket.IO and HTTP Chat errors use the same recovery views; message retries retain the client idempotency key.
+- Sends a fresh session-bound CSRF token for every browser mutation. Ticket status and priority changes include `expectedVersion`; status uses the contract's `to` field.
+- Uploads evidence one file at a time with `expectedVersion`, and exposes authorized downloads. Upload UI follows the reporter/open-ticket rule and file limits.
+- Presents recovery views for 401, 403, 404, 409, 413, 415, 422, 429, 501, 502, 503 and 504. A lost/503 mutation response is treated as unconfirmed; the UI asks the user to inspect the ticket rather than retrying automatically.
+
+User administration is intentionally not represented by synthetic data in real mode yet. The `/users` route displays a clear 501 not-connected view; the preview still offers its synthetic sample-user workflow.
 
 ## Verification
 
 ```sh
 cd apps/web
+npm ci
 npm run lint
 npm run typecheck
 npm test
 npm run build
 npm audit --omit=dev --audit-level=high
+```
+
+Focused adapter tests cover role scopes, pagination, CSRF, `expectedVersion`, multipart uploads, timeline mapping and HTTP error preservation. Component tests cover common recovery views. The real browser-through-NGINX flow is a separate local-integration gate and must pass before this branch is described as fully integrated.
+
+The synthetic browser smoke test can be run with `preview-local.sh` in a separate terminal:
+
+```sh
 npx playwright install chromium
-# With preview-local.sh running in a separate terminal:
 npm run e2e
 ```
 
-If an already-installed Chromium is needed, set FIXIT_CHROMIUM_PATH to its executable. FIXIT_URL defaults to http://localhost:5173. E2E creates sample tickets and messages. Use a fresh stack for clean screenshots.
+Set `FIXIT_CHROMIUM_PATH` to use an already-installed Chromium. `FIXIT_URL` defaults to `http://localhost:5173`. E2E creates synthetic tickets and messages only.
 
-Evidence: [screenshots](../../.impeccable/review) from the previous local preview, before splitting branches. Browser test covers role sign-in, inbox tabs, agent/reporter chat delivery, message history after refresh, mobile navigation and detail tabs, reporter ticket submission, agent claim, and administrator user-management navigation. It is a local integration smoke, not proof of all permissions or all production endpoints.
+## Boundaries and evidence
 
-## Boundaries
-
-- Auth and Tickets adapters still need real API integration against OpenAPI 0.2.0. Preview ticket state is in memory in the fixtures; it resets when the fixture process stops.
-- Chat uses REST history, WebSocket messaging, and persisted messages in real MongoDB. JetStream consumption/recovery and real Auth/Tickets interoperability are pending.
-- The Activity rail displays seeded data; it is not yet a live audit trail. Attachment selection validates type and size in the UI, but uploads/storage are not implemented. Admin sample user creation does not provision credentials. First-access password activation, real user administration, notifications and other contract flows remain pending.
-- Production build compilation does not prove that its real-service adapters are compatible with the team's completed APIs.
-- No deployment or shared DB migrations were performed.
-
-## Auth service adapter
-
-For a local integration setup, set `VITE_AUTH_MODE=real` and
-`FIXIT_AUTH_TARGET` to the Auth server before starting Vite. The proxy's
-`FIXIT_PUBLIC_ORIGIN` must match Auth's configured origin. The application
-maps Auth's account ID and requires a password change before opening the
-workspace when Auth returns a temporary session. After activation, sign in
-again; Auth invalidates that temporary session.
-
-This switch only connects Auth. The development Tickets adapter remains a
-fixture and does not accept real Auth sessions, so it does not demonstrate an
-end-to-end ticket or conversation flow. Use a single-origin HTTPS proxy for
-browser integration; Vite's local proxy is for development only.
-
-### Local browser integration checks
-
-With Node 24, Docker, OpenSSL, Playwright Chromium and dependencies installed
-in this package and the relevant service checkout, run from the UI root:
-
-```sh
-FIXIT_AUTH_ROOT=/path/to/auth CONTAINER_ENGINE=docker sh apps/web/scripts/test-real-auth.sh
-FIXIT_CHAT_ROOT=/path/to/chat/services/chat CONTAINER_ENGINE=docker sh apps/web/scripts/test-real-chat.sh
-```
-
-`FIXIT_CHROMIUM_PATH` can select an existing Chromium installation. The first
-check uses real Auth and disposable PostgreSQL, with Tickets simulated. The
-second uses real Chat and disposable MongoDB, with Auth and Tickets simulated.
-Both create and remove only their own temporary resources.
+- `feat/ui` contains the browser adapter and UI only. It does not import or modify the implementation of Auth, Tickets or Chat services.
+- `apps/web/src/lib/api.ts` is the shared envelope/error/CSRF boundary. `apps/web/src/lib/tickets.ts` maps Contract-First 0.5.0 into UI view models.
+- The ticket summary contract deliberately omits version and user identity fields. Summary rows therefore use `version: null`; mutations always load the full authorized ticket before using `expectedVersion`.
+- The API does not expose a human-readable ticket reference. The UI derives `FX-` plus the first eight UUID characters as a stable display key; the UUID remains the authoritative identifier.
+- Ticket detail and timeline requests are independently authorized. A resource that Tickets does not expose is rendered as 404 rather than leaking whether it exists.
+- A 503/502/504 after a mutation does not imply rollback. The UI never retries a mutation automatically.
+- Admin user provisioning, notifications and any remaining non-MVP contract flows are outside this UI–Tickets gate.
+- No cloud deployment, AWS resource creation, Atlas connection or Fargate work is performed by this package.
+- `npm run e2e` refreshes the synthetic desktop/mobile captures under `.impeccable/review/`; those images are review artifacts, not production data.
