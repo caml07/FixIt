@@ -1,6 +1,6 @@
 # FixIt — integración local de los servicios
 
-Entorno desechable para validar el contrato 0.5.0 con los servicios reales. No usa AWS, bases compartidas ni cuentas institucionales. Solo datos sintéticos.
+Entorno desechable para validar el contrato 0.6.0 con los servicios reales. No usa AWS, bases compartidas ni cuentas institucionales. Solo datos sintéticos.
 
 ## Requisitos y arranque
 
@@ -32,6 +32,8 @@ sh infra/local/rate-limit-smoke.sh
 Si Playwright requiere un Chromium instalado por separado, definir `FIXIT_CHROMIUM_PATH` con su ejecutable. El smoke usa cinco sesiones aisladas y la UI real: crea un ticket con PNG sintético, edita mientras está OPEN, rechaza edición obsoleta o posterior al claim, reasigna por Admin y verifica que el agente anterior pierde lecturas, historial y acceso a mensajes nuevos incluso con su socket abierto. El agente nuevo conversa y resuelve; el Reporter cierra sin recarga manual gracias a JetStream y WSS. También verifica timeline, CSRF, aislamiento entre reporters y publicación del outbox. Las capturas quedan en `runtime/evidence/`.
 
 El smoke de administración usa el Admin inicial y crea un Reporter sintético adicional, comprueba la activación obligatoria, denegación de la API administrativa al Reporter, reset con revocación de sesión y desactivación/reactivación. Deja esa cuenta de prueba desactivada; nunca modifica las cuentas existentes ni captura contraseñas temporales. La pantalla real `/users` lista las cuentas desde Auth; solo permite crear Reporter y Support agent, y protege el Admin inicial. Las credenciales emitidas se muestran una vez y no se guardan en almacenamiento del navegador.
+
+El menú de cuenta ofrece Change password a los usuarios activos, incluido Admin. La activación y el cambio personal requieren contraseña actual/temporal, nueva y confirmación idéntica. Cada campo tiene control de visibilidad; las credenciales emitidas están ocultas por defecto. El backend exige CSRF, sesión adecuada, política de contraseña y confirmación; revoca todas las sesiones al cambiarla. El smoke verifica el menú Admin sin cambiar su contraseña y el cambio completo de una cuenta sintética. Para reasignar, abrir un ticket ASSIGNED o IN_PROGRESS como Admin y seleccionar Details & activity → Reassign agent; OPEN exige claim previo y CLOSED no admite reasignación. Solo agentes activos distintos del asignado son elegibles.
 
 ### Protección contra solicitudes excesivas
 

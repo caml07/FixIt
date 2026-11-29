@@ -104,7 +104,17 @@ export function TicketManagement({
       setBusy(false);
     }
   }
-  if (!canEdit && !canAssign) return null;
+  if (!canEdit && !canAssign) {
+    if (user.role === "ADMIN")
+      return (
+        <p className="field-helper">
+          {ticket.status === "OPEN"
+            ? "An active support agent must claim this ticket before it can be reassigned."
+            : "Reassignment is available only while a ticket is assigned or in progress."}
+        </p>
+      );
+    return null;
+  }
   return (
     <section className="inline-user-form">
       {!mode ? (
