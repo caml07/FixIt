@@ -2,9 +2,11 @@ import { ArrowRight, Plus, SlidersHorizontal, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth, useTickets, useToast } from "../app/providers";
+import { ApiErrorState } from "../components/ApiErrorState";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { TicketTable } from "../components/TicketTable";
+import { ApiError, apiErrorMessage } from "../lib/api";
 import type { Ticket, TicketStatus } from "../lib/types";
 
 type Scope = "reporter" | "support" | "admin";
@@ -21,7 +23,7 @@ const statusFilters: { value: "ALL" | TicketStatus; label: string }[] = [
 
 export function WorkspacePage({ scope }: { scope: Scope }) {
   const { state } = useAuth();
-  const { tickets, claimTicket, isLoading } = useTickets();
+  const { tickets, claimTicket, isLoading, error, refresh, isPreview } = useTickets();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [supportTab, setSupportTab] = useState<SupportTab>("available");
@@ -62,10 +64,10 @@ export function WorkspacePage({ scope }: { scope: Scope }) {
       showToast(`${ticket.reference} is now assigned to you.`, "success");
       navigate(`/tickets/${ticket.id}`);
     } catch (cause) {
-      showToast(
-        cause instanceof Error ? cause.message : "This ticket could not be claimed.",
-        "error",
-      );
+      if (cause instanceof ApiError && cause.status === 409) {
+        await refresh().catch(() => undefined);
+      }
+      showToast(apiErrorMessage(cause, "This ticket could not be claimed."), "error");
     } finally {
       setClaimingId(null);
     }
@@ -101,7 +103,7 @@ export function WorkspacePage({ scope }: { scope: Scope }) {
               <Plus size={17} />
               New request
             </Link>
-          ) : scope === "admin" ? (
+          ) : scope === "admin" && isPreview ? (
             <Link className="button button-secondary" to="/users">
               <Users size={16} />
               Manage users
@@ -150,7 +152,7 @@ export function WorkspacePage({ scope }: { scope: Scope }) {
             <span>
               {scope === "support" && supportTab === "available"
                 ? "Waiting for an owner"
-                : "Sorted by most recently updated"}
+                : "Sorted by most recent request"}
             </span>
           </div>
           <label className="filter-select-wrap">
@@ -172,7 +174,21 @@ export function WorkspacePage({ scope }: { scope: Scope }) {
           </label>
         </div>
 
-        {isLoading ? (
+        {error ? (
+          <ApiErrorState
+            backTo={
+              scope === "reporter"
+                ? "/requests"
+                : scope === "admin"
+                  ? "/all-tickets"
+                  : "/inbox"
+            }
+            compact
+            error={error}
+            onRetry={() => void refresh().catch(() => undefined)}
+            retryLabel="Reload tickets"
+          />
+        ) : isLoading ? (
           <p className="workspace-footnote">Loading tickets…</p>
         ) : visibleTickets.length ? (
           <TicketTable
@@ -215,8 +231,9 @@ export function WorkspacePage({ scope }: { scope: Scope }) {
         </p>
       ) : scope === "admin" ? (
         <p className="workspace-footnote">
-          User and ticket changes in this local preview are not connected to the
-          institutional directory.
+          {isPreview
+            ? "User and ticket changes in this local preview are not connected to the institutional directory."
+            : "Ticket data is live. User provisioning is handled separately from this workspace."}
         </p>
       ) : null}
     </div>

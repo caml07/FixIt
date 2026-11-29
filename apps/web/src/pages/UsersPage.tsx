@@ -1,8 +1,10 @@
 import { Plus, UserPlus, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { useToast } from "../app/providers";
+import { useTickets, useToast } from "../app/providers";
+import { ApiErrorState } from "../components/ApiErrorState";
 import { Avatar } from "../components/Avatar";
 import { PageHeader } from "../components/PageHeader";
+import { ApiError } from "../lib/api";
 import { previewUsers } from "../lib/fixtures";
 import type { Role, User } from "../lib/types";
 
@@ -19,6 +21,24 @@ export function UsersPage() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("REPORTER");
   const { showToast } = useToast();
+  const { isPreview } = useTickets();
+
+  if (!isPreview) {
+    return (
+      <div className="page-content page-enter">
+        <ApiErrorState
+          backTo="/all-tickets"
+          error={
+            new ApiError({
+              status: 501,
+              code: "USER_ADMIN_NOT_CONNECTED",
+              message: "User provisioning is not connected to this UI build.",
+            })
+          }
+        />
+      </div>
+    );
+  }
 
   function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

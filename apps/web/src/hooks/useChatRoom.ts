@@ -1,25 +1,55 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
+import { ApiError, apiRequest } from "../lib/api";
 import type { ChatMessage } from "../lib/types";
-import { useMountEffect } from "./useMountEffect";
 
 type RoomState = "locked" | "connecting" | "connected" | "offline" | "error";
-type HistoryEnvelope = {
-  data?: { items?: ChatMessage[]; nextCursor?: string | null };
-  error?: { message?: string };
-};
-type Ack = { ok: boolean; error?: { message?: string } };
+type ChatPublicError = { code?: string; message?: string };
+type Ack = { ok: boolean; error?: ChatPublicError };
 
 interface UseChatRoomOptions {
   ticketId: string;
   enabled: boolean;
   canSend: boolean;
+  onUnauthorized?: () => void;
 }
 
-export function useChatRoom({ ticketId, enabled, canSend }: UseChatRoomOptions) {
+const chatErrorStatuses: Record<string, number> = {
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+  VALIDATION_ERROR: 422,
+  RATE_LIMITED: 429,
+  DEPENDENCY_UNAVAILABLE: 503,
+};
+
+function chatApiError(error?: ChatPublicError): ApiError {
+  const code = error?.code ?? "DEPENDENCY_UNAVAILABLE";
+  return new ApiError({
+    status: chatErrorStatuses[code] ?? 503,
+    code,
+    message: error?.message ?? "The conversation service is temporarily unavailable.",
+  });
+}
+
+function socketPublicError(cause: unknown): ChatPublicError | undefined {
+  if (!cause || typeof cause !== "object" || !("data" in cause)) return undefined;
+  const data = cause.data;
+  if (!data || typeof data !== "object") return undefined;
+  const value = data as ChatPublicError;
+  return typeof value.code === "string" ? value : undefined;
+}
+
+export function useChatRoom({
+  ticketId,
+  enabled,
+  canSend,
+  onUnauthorized,
+}: UseChatRoomOptions) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [state, setState] = useState<RoomState>(enabled ? "connecting" : "locked");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const pendingMessage = useRef<{ body: string; id: string } | null>(null);
 
@@ -33,25 +63,51 @@ export function useChatRoom({ ticketId, enabled, canSend }: UseChatRoomOptions) 
     });
   }, []);
 
+  const reportError = useCallback(
+    (cause: unknown) => {
+      if (cause instanceof ApiError && cause.status === 401) onUnauthorized?.();
+      setError(cause);
+    },
+    [onUnauthorized],
+  );
+
   const loadHistory = useCallback(async () => {
-    const response = await fetch(`/api/v1/tickets/${ticketId}/messages?limit=50`, {
-      credentials: "include",
-      headers: { Accept: "application/json" },
-    });
-    const body = (await response.json()) as HistoryEnvelope;
-    if (!response.ok || !body.data?.items) {
-      throw new Error(body.error?.message ?? "Conversation history is unavailable.");
+    const history: ChatMessage[] = [];
+    let cursor: string | null = null;
+    for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
+      const query = new URLSearchParams({ limit: "50" });
+      if (cursor) query.set("cursor", cursor);
+      const data = await apiRequest<{
+        items: ChatMessage[];
+        nextCursor: string | null;
+      }>(`/api/v1/tickets/${ticketId}/messages?${query.toString()}`);
+      history.push(...data.items);
+      cursor = data.nextCursor;
+      if (!cursor) {
+        mergeMessages(history);
+        return;
+      }
     }
-    mergeMessages(body.data.items);
+    throw new ApiError({
+      status: 422,
+      code: "PAGINATION_LIMIT",
+      message: "The conversation history is too large to load in one pass.",
+    });
   }, [mergeMessages, ticketId]);
 
-  useMountEffect(() => {
+  useEffect(() => {
+    pendingMessage.current = null;
     if (!enabled) {
       setState("locked");
+      setMessages([]);
+      setError(null);
       return;
     }
 
     let disposed = false;
+    setState("connecting");
+    setMessages([]);
+    setError(null);
     const socket = io({
       path: "/socket.io",
       transports: ["websocket"],
@@ -70,20 +126,13 @@ export function useChatRoom({ ticketId, enabled, canSend }: UseChatRoomOptions) 
         const ack = (await socket
           .timeout(5000)
           .emitWithAck("ticket:join", { ticketId })) as Ack;
-        if (!ack.ok)
-          throw new Error(
-            ack.error?.message ?? "You no longer have access to this ticket.",
-          );
+        if (!ack.ok) throw chatApiError(ack.error);
         await loadHistory();
         if (!disposed) setState("connected");
       } catch (cause) {
         if (!disposed) {
           setState("error");
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Could not open this conversation.",
-          );
+          reportError(cause);
         }
       }
     });
@@ -92,12 +141,22 @@ export function useChatRoom({ ticketId, enabled, canSend }: UseChatRoomOptions) 
       if (!disposed) mergeMessages([message]);
     });
     socket.on("disconnect", () => {
-      if (!disposed) setState("offline");
-    });
-    socket.on("connect_error", () => {
       if (!disposed) {
         setState("offline");
-        setError("Live connection interrupted. Retrying automatically.");
+        reportError(new TypeError("The live conversation connection was interrupted."));
+      }
+    });
+    socket.on("connect_error", (cause: unknown) => {
+      if (!disposed) {
+        setState("offline");
+        const publicError = socketPublicError(cause);
+        reportError(
+          publicError
+            ? chatApiError(publicError)
+            : new TypeError(
+                "The live conversation connection is unavailable. Retrying automatically.",
+              ),
+        );
       }
     });
 
@@ -110,13 +169,21 @@ export function useChatRoom({ ticketId, enabled, canSend }: UseChatRoomOptions) 
       }
       socketRef.current = null;
     };
-  });
+  }, [enabled, loadHistory, mergeMessages, reportError, ticketId]);
 
   const send = useCallback(
     async (body: string) => {
       const socket = socketRef.current;
-      if (!canSend) throw new Error("This conversation is read-only.");
-      if (!socket?.connected) throw new Error("The live connection is not ready yet.");
+      if (!canSend) {
+        throw new ApiError({
+          status: 403,
+          code: "FORBIDDEN",
+          message: "This conversation is read-only.",
+        });
+      }
+      if (!socket?.connected) {
+        throw new TypeError("The live connection is not ready yet.");
+      }
       if (pendingMessage.current?.body !== body) {
         pendingMessage.current = { body, id: crypto.randomUUID() };
       }
@@ -125,11 +192,20 @@ export function useChatRoom({ ticketId, enabled, canSend }: UseChatRoomOptions) 
         clientMessageId: pendingMessage.current.id,
         body,
       })) as Ack;
-      if (!ack.ok) throw new Error(ack.error?.message ?? "Message could not be sent.");
-      await loadHistory();
-      pendingMessage.current = null;
+      if (!ack.ok) {
+        const cause = chatApiError(ack.error);
+        reportError(cause);
+        throw cause;
+      }
+      try {
+        await loadHistory();
+        pendingMessage.current = null;
+      } catch (cause) {
+        reportError(cause);
+        throw cause;
+      }
     },
-    [canSend, loadHistory, ticketId],
+    [canSend, loadHistory, reportError, ticketId],
   );
 
   const retry = useCallback(() => {

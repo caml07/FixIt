@@ -1,13 +1,13 @@
 :root {
   font-family: "Manrope Variable", "Manrope", sans-serif;
   color: #213129;
-  background: #f4f3ed;
+  background: #edf1eb;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  --canvas: #f4f3ed;
+  --canvas: #edf1eb;
   --surface: #fffefa;
   --surface-soft: #f9f8f3;
   --surface-muted: #f0f1eb;

@@ -90,7 +90,7 @@ try {
   await mobile.getByRole("button", { name: "Submit request" }).click();
   await mobile.getByRole("heading", { name: newSubject }).waitFor();
   await mobile.getByText("Conversation opens after assignment").waitFor();
-  await page.goto(base + "/inbox");
+  await page.goto(`${base}/inbox`);
   await page.getByRole("link", { name: new RegExp(newSubject) }).click();
   await page.getByRole("button", { name: "Claim ticket" }).click();
   await page.getByText("Live", { exact: true }).waitFor();

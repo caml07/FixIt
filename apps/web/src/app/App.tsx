@@ -1,6 +1,8 @@
 import { LifeBuoy } from "lucide-react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { ApiErrorState } from "../components/ApiErrorState";
 import { AppShell } from "../components/AppShell";
+import { ApiError } from "../lib/api";
 import { defaultPathForRole } from "../lib/auth";
 import { ActivatePasswordPage } from "../pages/ActivatePasswordPage";
 import { LoginPage } from "../pages/LoginPage";
@@ -23,8 +25,19 @@ function LoadingScreen() {
 }
 
 function AppGate() {
-  const { state } = useAuth();
+  const { state, retrySession } = useAuth();
   if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") {
+    return (
+      <main className="page-content page-enter">
+        <ApiErrorState
+          error={state.error}
+          onRetry={() => void retrySession().catch(() => undefined)}
+          retryLabel="Retry session"
+        />
+      </main>
+    );
+  }
   if (state.status === "signed-out") {
     return (
       <Routes>
@@ -58,7 +71,23 @@ function AppGate() {
             </>
           ) : null}
           <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
-          <Route path="*" element={<Navigate replace to={home} />} />
+          <Route
+            path="*"
+            element={
+              <div className="page-content page-enter">
+                <ApiErrorState
+                  backTo={home}
+                  error={
+                    new ApiError({
+                      status: 404,
+                      code: "ROUTE_NOT_FOUND",
+                      message: "This page does not exist.",
+                    })
+                  }
+                />
+              </div>
+            }
+          />
         </Route>
       </Routes>
     </TicketsProvider>

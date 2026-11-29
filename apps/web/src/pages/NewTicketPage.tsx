@@ -12,20 +12,17 @@ import {
   type ChangeEvent,
   type DragEvent,
   type FormEvent,
+  useEffect,
   useRef,
   useState,
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useTickets, useToast } from "../app/providers";
+import { ApiErrorState } from "../components/ApiErrorState";
 import { PageHeader } from "../components/PageHeader";
-import { categoryOptions } from "../lib/fixtures";
+import { apiErrorMessage } from "../lib/api";
+import { attachmentAccept, validateAttachmentBatch } from "../lib/attachments";
 import type { TicketDraft, Urgency } from "../lib/types";
-
-const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
-const videoType = "video/mp4";
-const maxImage = 5 * 1024 * 1024;
-const maxVideo = 25 * 1024 * 1024;
-const maxTotal = 50 * 1024 * 1024;
 
 const urgencyOptions: { value: Urgency; label: string; detail: string }[] = [
   { value: "LOW", label: "Low", detail: "Work can continue with a workaround." },
@@ -41,47 +38,32 @@ function formatBytes(bytes: number): string {
 
 export function NewTicketPage() {
   const navigate = useNavigate();
-  const { createTicket } = useTickets();
+  const { createTicket, uploadAttachment, categories, categoriesError, isPreview } =
+    useTickets();
   const { showToast } = useToast();
   const fileInput = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState(categoryOptions[0]!.value);
+  const [category, setCategory] = useState("HARDWARE");
   const [description, setDescription] = useState("");
   const [urgency, setUrgency] = useState<Urgency>("NORMAL");
   const [location, setLocation] = useState("");
   const [equipment, setEquipment] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [pending, setPending] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<unknown | null>(null);
+
+  useEffect(() => {
+    const firstCategory = categories[0];
+    if (firstCategory && !categories.some((option) => option.value === category)) {
+      setCategory(firstCategory.value);
+    }
+  }, [categories, category]);
 
   function addFiles(incoming: File[]) {
     const combined = [...files, ...incoming];
-    if (combined.length > 5) {
-      showToast("A ticket can include up to five files.", "error");
-      return;
-    }
-    if (combined.filter((file) => file.type === videoType).length > 2) {
-      showToast("A ticket can include up to two videos.", "error");
-      return;
-    }
-    for (const file of incoming) {
-      const isImage = imageTypes.has(file.type);
-      const isVideo = file.type === videoType;
-      if (!isImage && !isVideo) {
-        showToast(`${file.name} is not an accepted file type.`, "error");
-        return;
-      }
-      if (isImage && file.size > maxImage) {
-        showToast(`${file.name} is larger than 5 MiB.`, "error");
-        return;
-      }
-      if (isVideo && file.size > maxVideo) {
-        showToast(`${file.name} is larger than 25 MiB.`, "error");
-        return;
-      }
-    }
-    if (combined.reduce((total, file) => total + file.size, 0) > maxTotal) {
-      showToast("The combined file size cannot exceed 50 MiB.", "error");
+    const validation = validateAttachmentBatch(combined);
+    if (validation) {
+      showToast(validation.message, "error");
       return;
     }
     setFiles(combined);
@@ -111,13 +93,32 @@ export function NewTicketPage() {
     };
     try {
       const ticket = await createTicket(draft);
-      showToast(`${ticket.reference} was added to the queue.`, "success");
+      if (!isPreview) {
+        for (const file of files) {
+          try {
+            await uploadAttachment(ticket.id, file);
+          } catch (cause) {
+            showToast(
+              `${ticket.reference} was created, but ${file.name} was not uploaded. ${apiErrorMessage(cause, "Open the ticket to review its evidence.")}`,
+              "error",
+            );
+            navigate(`/tickets/${ticket.id}`);
+            return;
+          }
+        }
+      }
+      if (isPreview && files.length) {
+        showToast(
+          `${ticket.reference} was created. Evidence remains local in preview mode.`,
+          "info",
+        );
+      } else {
+        showToast(`${ticket.reference} was added to the queue.`, "success");
+      }
       navigate(`/tickets/${ticket.id}`);
     } catch (cause) {
-      const message =
-        cause instanceof Error ? cause.message : "The request could not be submitted.";
-      setFormError(message);
-      showToast(message, "error");
+      setFormError(cause);
+      showToast(apiErrorMessage(cause, "The request could not be submitted."), "error");
     } finally {
       setPending(false);
     }
@@ -154,7 +155,7 @@ export function NewTicketPage() {
                 <input
                   className="text-input"
                   id="ticket-title"
-                  maxLength={120}
+                  maxLength={160}
                   onChange={(event) => setTitle(event.target.value)}
                   placeholder="e.g. Cannot connect to the shared drive"
                   required
@@ -174,12 +175,18 @@ export function NewTicketPage() {
                   onChange={(event) => setCategory(event.target.value)}
                   value={category}
                 >
-                  {categoryOptions.map((option) => (
+                  {categories.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
                   ))}
                 </select>
+                {categoriesError ? (
+                  <span className="field-helper" role="status">
+                    Using the available category list while the live catalog is
+                    unavailable.
+                  </span>
+                ) : null}
               </div>
               <div className="form-field form-field-full">
                 <label className="field-label" htmlFor="ticket-description">
@@ -188,7 +195,7 @@ export function NewTicketPage() {
                 <textarea
                   className="text-input text-area"
                   id="ticket-description"
-                  maxLength={2000}
+                  maxLength={5000}
                   onChange={(event) => setDescription(event.target.value)}
                   placeholder="Describe what you were trying to do, what happened instead, and any steps you have already tried."
                   required
@@ -199,7 +206,7 @@ export function NewTicketPage() {
                   <span className="field-helper">
                     Avoid including passwords or other sensitive information.
                   </span>
-                  <span className="character-count">{description.length}/2000</span>
+                  <span className="character-count">{description.length}/5000</span>
                 </div>
               </div>
             </div>
@@ -278,7 +285,7 @@ export function NewTicketPage() {
                 <span>JPEG, PNG, WebP up to 5 MiB · MP4 up to 25 MiB</span>
               </div>
               <input
-                accept="image/jpeg,image/png,image/webp,video/mp4"
+                accept={attachmentAccept}
                 className="visually-hidden"
                 multiple
                 onChange={handleFileChange}
@@ -290,7 +297,7 @@ export function NewTicketPage() {
               <ul className="selected-file-list">
                 {files.map((file, index) => (
                   <li key={`${file.name}-${file.lastModified}-${index}`}>
-                    {file.type === videoType ? (
+                    {file.type === "video/mp4" ? (
                       <FileVideo size={16} />
                     ) : (
                       <FileImage size={16} />
@@ -316,8 +323,10 @@ export function NewTicketPage() {
               </ul>
             ) : null}
             <p className="preview-upload-note">
-              <Info size={14} /> Files are selected locally in this preview. Upload
-              storage is integrated by the Tickets service.
+              <Info size={14} />
+              {isPreview
+                ? "Files remain local in preview mode. Connect the real Tickets service to upload evidence."
+                : "Evidence is uploaded privately to this ticket and checked against the current record version."}
             </p>
           </section>
 
@@ -358,9 +367,12 @@ export function NewTicketPage() {
           </details>
 
           {formError ? (
-            <p className="form-error" role="alert">
-              {formError}
-            </p>
+            <ApiErrorState
+              backLabel="Check my requests"
+              backTo="/requests"
+              compact
+              error={formError}
+            />
           ) : null}
           <div className="form-actions">
             <Link className="button button-secondary" to="/requests">

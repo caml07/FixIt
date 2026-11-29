@@ -44,7 +44,7 @@ export function TicketTable({
               {showRequester ? <th scope="col">Requester</th> : null}
               <th scope="col">Category</th>
               {showAssignee ? <th scope="col">Assigned to</th> : null}
-              <th scope="col">Updated</th>
+              <th scope="col">Created</th>
               <th scope="col">Priority</th>
               <th scope="col">Status</th>
               {onClaim ? (

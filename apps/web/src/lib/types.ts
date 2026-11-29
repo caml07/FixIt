@@ -24,7 +24,7 @@ export interface Ticket {
   status: TicketStatus;
   urgency: Urgency;
   priority: Priority | null;
-  reporterId: string;
+  reporterId: string | null;
   reporterName: string;
   assigneeId: string | null;
   assigneeName: string | null;
@@ -33,7 +33,20 @@ export interface Ticket {
   description: string;
   location?: string;
   equipment?: string;
-  version: number;
+  version: number | null;
+  attachments?: TicketAttachment[];
+}
+
+export interface TicketAttachment {
+  id: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
+export interface TicketCategory {
+  value: string;
+  label: string;
 }
 
 export interface ChatMessage {

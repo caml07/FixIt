@@ -7,22 +7,38 @@ import {
   LockKeyhole,
   MapPin,
   Monitor,
+  Paperclip,
   Send,
   ShieldCheck,
-  UserRound,
   Wifi,
   WifiOff,
 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import {
+  type ChangeEvent,
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAuth, useTickets, useToast } from "../app/providers";
+import { ApiErrorState } from "../components/ApiErrorState";
 import { Avatar } from "../components/Avatar";
 import { PriorityBadge, StatusBadge, UrgencyBadge } from "../components/Badges";
-import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { useChatRoom } from "../hooks/useChatRoom";
-import { activityByTicket, categoryOptions } from "../lib/fixtures";
-import type { ChatMessage, Priority, Ticket, TicketStatus, User } from "../lib/types";
+import { ApiError, apiErrorMessage } from "../lib/api";
+import { attachmentAccept, validateAttachmentBatch } from "../lib/attachments";
+import { categoryOptions } from "../lib/fixtures";
+import type {
+  ActivityItem,
+  ChatMessage,
+  Priority,
+  Ticket,
+  TicketStatus,
+  User,
+} from "../lib/types";
 
 function categoryLabel(value: string): string {
   return categoryOptions.find((category) => category.value === value)?.label ?? value;
@@ -39,6 +55,12 @@ function formatTime(value: string): string {
   return new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }).format(
     new Date(value),
   );
+}
+
+function formatBytes(value: number): string {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function MessageBubble({
@@ -66,16 +88,18 @@ function MessageBubble({
 }
 
 function ChatConversation({ ticket, user }: { ticket: Ticket; user: User }) {
+  const { expireSession } = useAuth();
   const enabled = ticket.status !== "OPEN" && ticket.status !== "CANCELLED";
   const canSend = ticket.status === "ASSIGNED" || ticket.status === "IN_PROGRESS";
   const { messages, state, error, send, retry } = useChatRoom({
     ticketId: ticket.id,
     enabled,
     canSend,
+    onUnauthorized: expireSession,
   });
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<unknown | null>(null);
 
   async function handleSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -87,9 +111,7 @@ function ChatConversation({ ticket, user }: { ticket: Ticket; user: User }) {
       await send(message);
       setBody("");
     } catch (cause) {
-      setSendError(
-        cause instanceof Error ? cause.message : "Message could not be sent.",
-      );
+      setSendError(cause);
     } finally {
       setSending(false);
     }
@@ -139,14 +161,17 @@ function ChatConversation({ ticket, user }: { ticket: Ticket; user: User }) {
       ) : (
         <>
           {error ? (
-            <div className="chat-inline-error" role="status">
-              <span>{error}</span>
-              {state === "offline" || state === "error" ? (
-                <button onClick={retry} type="button">
-                  Retry connection
-                </button>
-              ) : null}
-            </div>
+            <ApiErrorState
+              compact
+              error={error}
+              onRetry={
+                error instanceof ApiError &&
+                [401, 403, 404, 409, 422, 429].includes(error.status)
+                  ? undefined
+                  : retry
+              }
+              retryLabel="Reconnect"
+            />
           ) : null}
           <div
             className="message-list"
@@ -215,9 +240,17 @@ function ChatConversation({ ticket, user }: { ticket: Ticket; user: User }) {
                 </button>
               </div>
               {sendError ? (
-                <p className="form-error composer-error" role="alert">
-                  {sendError}
-                </p>
+                <ApiErrorState
+                  compact
+                  error={sendError}
+                  onRetry={
+                    sendError instanceof ApiError &&
+                    [401, 403, 404, 409, 422, 429].includes(sendError.status)
+                      ? undefined
+                      : retry
+                  }
+                  retryLabel="Reconnect"
+                />
               ) : null}
             </form>
           ) : (
@@ -236,20 +269,33 @@ function DetailsPanel({
   ticket,
   user,
   onPriorityChange,
+  onUploadAttachment,
+  onRefreshTicket,
+  isPreview,
 }: {
   ticket: Ticket;
   user: User;
   onPriorityChange: (priority: Priority, reason?: string) => Promise<void>;
+  onUploadAttachment: (file: File) => Promise<void>;
+  onRefreshTicket: () => Promise<Ticket>;
+  isPreview: boolean;
 }) {
   const canSetPriority =
     user.role === "ADMIN" ||
     (user.role === "SUPPORT_AGENT" && ticket.assigneeId === user.userId);
+  const canUploadEvidence =
+    user.role === "REPORTER" &&
+    ticket.reporterId === user.userId &&
+    ticket.status === "OPEN";
   const [priorityValue, setPriorityValue] = useState<Priority>(
     ticket.priority ?? "P3_NORMAL",
   );
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<unknown | null>(null);
+  const [uploadPending, setUploadPending] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   async function savePriority() {
     setSaving(true);
@@ -262,10 +308,34 @@ function DetailsPanel({
       setReason("");
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "Priority could not be updated.",
+        cause instanceof ApiError && cause.status === 409
+          ? "The ticket changed. Its latest version is loaded; review and save again."
+          : apiErrorMessage(cause, "Priority could not be updated."),
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleEvidenceChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+
+    const validation = validateAttachmentBatch([file], ticket.attachments ?? []);
+    if (validation) {
+      setUploadError(new ApiError(validation));
+      return;
+    }
+
+    setUploadError(null);
+    setUploadPending(true);
+    try {
+      await onUploadAttachment(file);
+    } catch (cause) {
+      setUploadError(cause);
+    } finally {
+      setUploadPending(false);
     }
   }
 
@@ -278,6 +348,76 @@ function DetailsPanel({
       <div className="issue-summary">
         <h3>Issue description</h3>
         <p>{ticket.description}</p>
+      </div>
+      <div className="ticket-attachments">
+        <h3>Evidence</h3>
+        {ticket.attachments?.length ? (
+          ticket.attachments.map((attachment) => (
+            <a
+              className="ticket-attachment-link"
+              download
+              href={`/api/v1/tickets/${ticket.id}/attachments/${attachment.id}`}
+              key={attachment.id}
+            >
+              <Paperclip size={15} />
+              <span>
+                <strong>
+                  {attachment.contentType.split("/").pop()?.toUpperCase() ?? "FILE"}
+                </strong>
+                <small>
+                  {formatBytes(attachment.sizeBytes)} ·{" "}
+                  {formatDate(attachment.uploadedAt)}
+                </small>
+              </span>
+            </a>
+          ))
+        ) : (
+          <p className="activity-empty">No evidence attached to this ticket.</p>
+        )}
+        <div className="ticket-evidence-actions">
+          <input
+            accept={attachmentAccept}
+            className="visually-hidden"
+            onChange={(event) => void handleEvidenceChange(event)}
+            ref={fileInput}
+            type="file"
+          />
+          <button
+            className="button button-secondary"
+            disabled={isPreview || !canUploadEvidence || uploadPending}
+            onClick={() => fileInput.current?.click()}
+            type="button"
+          >
+            <Paperclip size={14} />
+            {uploadPending ? "Uploading evidence…" : "Add evidence"}
+          </button>
+          {isPreview ? (
+            <span className="field-helper">
+              Evidence uploads require the connected Tickets service.
+            </span>
+          ) : !canUploadEvidence ? (
+            <span className="field-helper">
+              Evidence can be added by the requester while the ticket is open.
+            </span>
+          ) : null}
+        </div>
+        {uploadError ? (
+          <ApiErrorState
+            compact
+            error={uploadError}
+            onRetry={
+              uploadError instanceof ApiError &&
+              [409, 502, 503, 504].includes(uploadError.status)
+                ? () => {
+                    void onRefreshTicket()
+                      .then(() => setUploadError(null))
+                      .catch(() => undefined);
+                  }
+                : undefined
+            }
+            retryLabel="Refresh ticket"
+          />
+        ) : null}
       </div>
       <dl className="ticket-details-list">
         <div>
@@ -388,15 +528,41 @@ function DetailsPanel({
   );
 }
 
-function ActivityPanel({ ticket }: { ticket: Ticket }) {
-  const items = activityByTicket[ticket.id] ?? [];
+function ActivityPanel({
+  items,
+  loading,
+  error,
+  onRetry,
+}: {
+  items: ActivityItem[];
+  loading: boolean;
+  error: unknown | null;
+  onRetry: () => void;
+}) {
   return (
     <section className="detail-rail-panel activity-panel">
       <div className="rail-panel-heading">
         <h2>Activity</h2>
         <span>Audit trail</span>
       </div>
-      {items.length ? (
+      {error ? (
+        <ApiErrorState
+          compact
+          error={error}
+          onRetry={onRetry}
+          retryLabel="Retry activity"
+        />
+      ) : loading ? (
+        <div
+          aria-label="Loading ticket activity"
+          className="activity-loading"
+          role="status"
+        >
+          <span className="loading-line" />
+          <span className="loading-line loading-line-short" />
+          <span className="loading-line loading-line-mid" />
+        </div>
+      ) : items.length ? (
         <ol className="activity-list">
           {items.map((item) => (
             <li key={item.id}>
@@ -419,14 +585,33 @@ function ActivityPanel({ ticket }: { ticket: Ticket }) {
   );
 }
 
-function TicketDetailView({ ticket }: { ticket: Ticket }) {
+function TicketDetailView({
+  ticket,
+  events,
+  eventsLoading,
+  eventsError,
+  onReloadTicket,
+  onReloadEvents,
+  onTicketUpdated,
+  isPreview,
+}: {
+  ticket: Ticket;
+  events: ActivityItem[];
+  eventsLoading: boolean;
+  eventsError: unknown | null;
+  onReloadTicket: () => Promise<Ticket>;
+  onReloadEvents: () => Promise<void>;
+  onTicketUpdated: (ticket: Ticket) => void;
+  isPreview: boolean;
+}) {
   const { state } = useAuth();
-  const { claimTicket, updateStatus, updatePriority } = useTickets();
+  const { claimTicket, updateStatus, updatePriority, uploadAttachment } = useTickets();
   const { showToast } = useToast();
   const [activeMobileTab, setActiveMobileTab] = useState<"conversation" | "details">(
     "conversation",
   );
   const [actionPending, setActionPending] = useState(false);
+  const [actionError, setActionError] = useState<unknown | null>(null);
   if (state.status !== "signed-in") return null;
   const user = state.user;
   const isAssignedAgent =
@@ -440,14 +625,21 @@ function TicketDetailView({ ticket }: { ticket: Ticket }) {
 
   async function runStatusAction(status: TicketStatus, success: string) {
     setActionPending(true);
+    setActionError(null);
     try {
-      await updateStatus(ticket.id, status);
+      const updated = await updateStatus(ticket.id, status);
+      onTicketUpdated(updated);
+      await onReloadEvents().catch(() => undefined);
       showToast(success, "success");
     } catch (cause) {
-      showToast(
-        cause instanceof Error ? cause.message : "The ticket could not be updated.",
-        "error",
-      );
+      if (cause instanceof ApiError && cause.status === 409) {
+        await onReloadTicket().catch(() => undefined);
+        await onReloadEvents().catch(() => undefined);
+        showToast("The ticket changed. The latest version has been loaded.", "info");
+      } else {
+        setActionError(cause);
+        showToast(apiErrorMessage(cause, "The ticket could not be updated."), "error");
+      }
     } finally {
       setActionPending(false);
     }
@@ -455,22 +647,56 @@ function TicketDetailView({ ticket }: { ticket: Ticket }) {
 
   async function handleClaim() {
     setActionPending(true);
+    setActionError(null);
     try {
-      await claimTicket(ticket.id, user);
+      const updated = await claimTicket(ticket.id, user);
+      onTicketUpdated(updated);
+      await onReloadEvents().catch(() => undefined);
       showToast("Ticket assigned to you. Conversation is now available.", "success");
     } catch (cause) {
-      showToast(
-        cause instanceof Error ? cause.message : "This ticket could not be claimed.",
-        "error",
-      );
+      if (cause instanceof ApiError && cause.status === 409) {
+        await onReloadTicket().catch(() => undefined);
+        await onReloadEvents().catch(() => undefined);
+        showToast(
+          "The ticket was claimed by someone else. The latest version has been loaded.",
+          "info",
+        );
+      } else {
+        setActionError(cause);
+        showToast(apiErrorMessage(cause, "This ticket could not be claimed."), "error");
+      }
     } finally {
       setActionPending(false);
     }
   }
 
   async function handlePriorityChange(priority: Priority, reason?: string) {
-    await updatePriority(ticket.id, priority, reason);
-    showToast("Official priority updated.", "success");
+    try {
+      const updated = await updatePriority(ticket.id, priority, reason);
+      onTicketUpdated(updated);
+      await onReloadEvents().catch(() => undefined);
+      showToast("Official priority updated.", "success");
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) {
+        await onReloadTicket().catch(() => undefined);
+        await onReloadEvents().catch(() => undefined);
+      }
+      throw cause;
+    }
+  }
+
+  async function handleUploadAttachment(file: File) {
+    try {
+      const updated = await uploadAttachment(ticket.id, file);
+      onTicketUpdated(updated);
+      await onReloadEvents().catch(() => undefined);
+      showToast("Evidence uploaded to this ticket.", "success");
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) {
+        await onReloadTicket().catch(() => undefined);
+      }
+      throw cause;
+    }
   }
 
   const action =
@@ -536,11 +762,25 @@ function TicketDetailView({ ticket }: { ticket: Ticket }) {
         }
         action={action}
       />
+      {actionError ? (
+        <ApiErrorState
+          backTo={backTo}
+          compact
+          error={actionError}
+          onRetry={() => {
+            void onReloadTicket()
+              .then(() => onReloadEvents().catch(() => undefined))
+              .then(() => setActionError(null))
+              .catch(() => undefined);
+          }}
+          retryLabel="Refresh ticket"
+        />
+      ) : null}
       <div className="ticket-detail-statusline">
         <StatusBadge status={ticket.status} />
         <PriorityBadge priority={ticket.priority} />
         <UrgencyBadge urgency={ticket.urgency} />
-        <span className="ticket-version-label">Record v{ticket.version}</span>
+        <span className="ticket-version-label">Record v{ticket.version ?? "—"}</span>
       </div>
 
       <div
@@ -582,18 +822,27 @@ function TicketDetailView({ ticket }: { ticket: Ticket }) {
           className={`ticket-detail-rail ${activeMobileTab === "conversation" ? "mobile-section-hidden" : ""}`}
         >
           <DetailsPanel
+            isPreview={isPreview}
             key={`${ticket.id}:${ticket.priority ?? "unset"}`}
+            onUploadAttachment={handleUploadAttachment}
+            onRefreshTicket={onReloadTicket}
             onPriorityChange={handlePriorityChange}
             ticket={ticket}
             user={user}
           />
-          <ActivityPanel ticket={ticket} />
+          <ActivityPanel
+            error={eventsError}
+            items={events}
+            loading={eventsLoading}
+            onRetry={() => void onReloadEvents().catch(() => undefined)}
+          />
         </aside>
       </div>
       <div className="ticket-detail-footer">
         <Clock3 size={14} />
-        Ticket changes are local to this preview until the Tickets service is
-        integrated.
+        {isPreview
+          ? "Ticket changes are local to this preview."
+          : "Changes are saved by Tickets and recorded in the audit timeline."}
       </div>
     </div>
   );
@@ -601,19 +850,150 @@ function TicketDetailView({ ticket }: { ticket: Ticket }) {
 
 export function TicketDetailPage() {
   const { ticketId = "" } = useParams();
-  const { getTicket, isLoading } = useTickets();
-  const ticket = getTicket(ticketId);
-  if (isLoading) return <div className="page-content">Loading ticket…</div>;
-  if (!ticket) {
+  const { state } = useAuth();
+  const { loadTicket, loadEvents, isPreview } = useTickets();
+  const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [events, setEvents] = useState<ActivityItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<unknown | null>(null);
+  const [eventsLoading, setEventsLoading] = useState(true);
+  const [eventsError, setEventsError] = useState<unknown | null>(null);
+
+  const reloadTicket = useCallback(async () => {
+    const updated = await loadTicket(ticketId);
+    setTicket(updated);
+    setError(null);
+    return updated;
+  }, [loadTicket, ticketId]);
+
+  const reloadEvents = useCallback(async () => {
+    setEventsLoading(true);
+    setEventsError(null);
+    try {
+      const updated = await loadEvents(ticketId);
+      setEvents(updated);
+    } catch (cause) {
+      setEventsError(cause);
+      throw cause;
+    } finally {
+      setEventsLoading(false);
+    }
+  }, [loadEvents, ticketId]);
+
+  const reloadAll = useCallback(async () => {
+    await Promise.all([reloadTicket(), reloadEvents().catch(() => undefined)]);
+  }, [reloadEvents, reloadTicket]);
+
+  useEffect(() => {
+    let active = true;
+    setIsLoading(true);
+    setError(null);
+    setTicket(null);
+    setEvents([]);
+    setEventsLoading(true);
+    setEventsError(null);
+
+    if (!ticketId) {
+      setError(
+        new ApiError({
+          status: 404,
+          code: "NOT_FOUND",
+          message: "This ticket is not available.",
+        }),
+      );
+      setIsLoading(false);
+      setEventsLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    loadTicket(ticketId)
+      .then((loaded) => {
+        if (active) setTicket(loaded);
+      })
+      .catch((cause) => {
+        if (active) setError(cause);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    loadEvents(ticketId)
+      .then((items) => {
+        if (active) setEvents(items);
+      })
+      .catch((cause) => {
+        if (active) setEventsError(cause);
+      })
+      .finally(() => {
+        if (active) setEventsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [loadEvents, loadTicket, ticketId]);
+
+  const backTo =
+    state.status === "signed-in" && state.user.role === "REPORTER"
+      ? "/requests"
+      : state.status === "signed-in" && state.user.role === "ADMIN"
+        ? "/all-tickets"
+        : "/inbox";
+
+  if (isLoading) {
+    return (
+      <div
+        aria-label="Loading ticket"
+        className="page-content page-enter ticket-detail-loading"
+        role="status"
+      >
+        <span className="loading-line" />
+        <span className="loading-line loading-line-short" />
+        <span className="loading-line loading-line-mid" />
+      </div>
+    );
+  }
+  if (error) {
     return (
       <div className="page-content page-enter">
-        <EmptyState
-          title="Ticket not found"
-          description="This ticket is not available in the current preview dataset."
-          icon={<UserRound size={20} />}
+        <ApiErrorState
+          backTo={backTo}
+          error={error}
+          onRetry={() => void reloadAll().catch(() => undefined)}
+          retryLabel="Reload ticket"
         />
       </div>
     );
   }
-  return <TicketDetailView key={ticket.id} ticket={ticket} />;
+  if (!ticket) {
+    return (
+      <div className="page-content page-enter">
+        <ApiErrorState
+          backTo={backTo}
+          error={
+            new ApiError({
+              status: 404,
+              code: "NOT_FOUND",
+              message: "This ticket is not available.",
+            })
+          }
+        />
+      </div>
+    );
+  }
+  return (
+    <TicketDetailView
+      key={ticket.id}
+      events={events}
+      eventsError={eventsError}
+      eventsLoading={eventsLoading}
+      isPreview={isPreview}
+      onReloadEvents={reloadEvents}
+      onReloadTicket={reloadTicket}
+      onTicketUpdated={setTicket}
+      ticket={ticket}
+    />
+  );
 }
