@@ -9,6 +9,7 @@ import {
 import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth, useToast } from "../app/providers";
+import { useRateLimitCooldown } from "../hooks/useRateLimitCooldown";
 import { defaultPathForRole, previewAuth } from "../lib/auth";
 import { previewAccounts } from "../lib/fixtures";
 
@@ -23,15 +24,22 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cooldown = useRateLimitCooldown();
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending || cooldown.remaining > 0) return;
     setPending(true);
     setError(null);
     try {
       const user = await signIn(email.trim(), password);
       navigate(defaultPathForRole(user.role), { replace: true });
     } catch (cause) {
+      if (cooldown.apply(cause)) {
+        setPassword("");
+        setError(null);
+        return;
+      }
       const message =
         cause instanceof Error ? cause.message : "We could not sign you in.";
       setError(message);
@@ -156,17 +164,29 @@ export function LoginPage() {
                 {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
             </div>
-            {error ? (
+            {cooldown.remaining > 0 ? (
+              <div className="form-error" role="status">
+                <strong>Too many sign-in attempts</strong>
+                <p>
+                  Sign-in is temporarily limited. Try again in {cooldown.remaining}{" "}
+                  seconds.
+                </p>
+              </div>
+            ) : error ? (
               <p className="form-error" role="alert">
                 {error}
               </p>
             ) : null}
             <button
               className="button button-primary auth-submit"
-              disabled={pending}
+              disabled={pending || cooldown.remaining > 0}
               type="submit"
             >
-              {pending ? "Signing in…" : "Sign in"}
+              {pending
+                ? "Signing in…"
+                : cooldown.remaining > 0
+                  ? "Please wait"
+                  : "Sign in"}
               <ArrowRight size={17} />
             </button>
           </form>
