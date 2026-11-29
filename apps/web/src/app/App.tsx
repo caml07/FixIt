@@ -71,6 +71,7 @@ function AppGate() {
             </>
           ) : null}
           <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
+          <Route path="/account/password" element={<ActivatePasswordPage personal />} />
           <Route
             path="*"
             element={

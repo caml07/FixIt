@@ -1,6 +1,7 @@
 import {
   ClipboardList,
   Inbox,
+  KeyRound,
   LifeBuoy,
   LogOut,
   Menu,
@@ -12,6 +13,7 @@ import {
 import { useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth, useToast } from "../app/providers";
+import { previewAuth } from "../lib/auth";
 import type { Role } from "../lib/types";
 import { Avatar } from "./Avatar";
 
@@ -38,6 +40,7 @@ function pageTitle(pathname: string): string {
   if (pathname === "/requests/new") return "New request";
   if (pathname === "/requests") return "My requests";
   if (pathname === "/users") return "User management";
+  if (pathname === "/account/password") return "Change password";
   if (pathname === "/all-tickets") return "All tickets";
   return "Support inbox";
 }
@@ -114,8 +117,12 @@ export function AppShell() {
           <div className="sidebar-preview-card">
             <span className="sidebar-preview-dot" />
             <div>
-              <strong>Local preview</strong>
-              <small>Sample data · no live accounts</small>
+              <strong>{previewAuth ? "Local preview" : "FixIt workspace"}</strong>
+              <small>
+                {previewAuth
+                  ? "Sample data · no live accounts"
+                  : "Authenticated service desk"}
+              </small>
             </div>
           </div>
           <div className="sidebar-version">
@@ -144,7 +151,7 @@ export function AppShell() {
           <div className="topbar-actions">
             <span className="preview-pill">
               <span />
-              Local preview
+              {previewAuth ? "Local preview" : "Connected"}
             </span>
             <div className="account-menu-wrap">
               <button
@@ -166,6 +173,18 @@ export function AppShell() {
                     <strong>{user.displayName}</strong>
                     <span>{user.email}</span>
                   </div>
+                  {!previewAuth && (
+                    <button
+                      className="account-menu-action"
+                      onClick={() => {
+                        setAccountOpen(false);
+                        navigate("/account/password");
+                      }}
+                      type="button"
+                    >
+                      <KeyRound size={16} /> Change password
+                    </button>
+                  )}
                   <button
                     className="account-menu-action"
                     onClick={handleSignOut}
@@ -179,13 +198,15 @@ export function AppShell() {
           </div>
         </header>
 
-        <div className="preview-notice">
-          <span className="preview-notice-mark">i</span>
-          <span>
-            Preview environment — ticket changes are local; Chat messages are stored in
-            the local MongoDB service.
-          </span>
-        </div>
+        {previewAuth && (
+          <div className="preview-notice">
+            <span className="preview-notice-mark">i</span>
+            <span>
+              Preview environment — ticket changes are local; Chat messages are stored
+              in the local MongoDB service.
+            </span>
+          </div>
+        )}
         <main className="workspace-main">
           <Outlet />
         </main>

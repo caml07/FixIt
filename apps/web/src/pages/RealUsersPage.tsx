@@ -4,6 +4,7 @@ import { useAuth, useToast } from "../app/providers";
 import { ApiErrorState } from "../components/ApiErrorState";
 import { Avatar } from "../components/Avatar";
 import { PageHeader } from "../components/PageHeader";
+import { PasswordField } from "../components/PasswordField";
 import { useMountEffect } from "../hooks/useMountEffect";
 import { type Account, type AccountAction, adminApi } from "../lib/admin";
 import { ApiError } from "../lib/api";
@@ -150,11 +151,8 @@ export function RealUsersPage() {
               </p>
             </div>
           </div>
-          <label className="field-label" htmlFor="issued-password">
-            Temporary password
-          </label>
-          <input
-            className="text-input"
+          <PasswordField
+            label="Temporary password"
             id="issued-password"
             value={issued.value}
             readOnly

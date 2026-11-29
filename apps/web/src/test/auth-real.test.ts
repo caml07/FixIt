@@ -70,7 +70,11 @@ it("uses the session CSRF token to activate the temporary password", async () =>
     .mockResolvedValueOnce(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", fetchMock);
   const { authApi } = await import("../lib/auth");
-  await authApi.activate("temporary", "new synthetic password");
+  await authApi.activate(
+    "temporary",
+    "new synthetic password",
+    "new synthetic password",
+  );
   expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/auth/password/activate");
   expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("X-CSRF-Token")).toBe(
     csrf,

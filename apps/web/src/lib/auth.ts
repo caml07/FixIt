@@ -51,13 +51,18 @@ export const authApi = {
     return normalizeSession(data);
   },
 
-  async activate(currentPassword: string, newPassword: string): Promise<void> {
+  async activate(
+    currentPassword: string,
+    newPassword: string,
+    confirmPassword: string,
+    personal = false,
+  ): Promise<void> {
     await apiRequest<unknown>(
-      "/api/v1/auth/password/activate",
+      personal ? "/api/v1/auth/password/change" : "/api/v1/auth/password/activate",
       {
         method: "POST",
         headers: jsonHeaders,
-        body: JSON.stringify({ currentPassword, newPassword }),
+        body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
       },
       { csrf: true },
     );

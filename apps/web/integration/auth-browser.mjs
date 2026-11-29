@@ -127,7 +127,8 @@ try {
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("heading", { name: "Choose a new password" }).waitFor();
   await page.getByLabel("Temporary password").fill(temporary);
-  await page.getByLabel("New password").fill(personal);
+  await page.getByLabel("New password", { exact: true }).fill(personal);
+  await page.getByLabel("Confirm new password", { exact: true }).fill(personal);
   await page.getByRole("button", { name: "Update password" }).click();
   await page.getByRole("heading", { name: "Welcome back" }).waitFor();
   await page.getByLabel("Work email").fill("browser@invalid.example");

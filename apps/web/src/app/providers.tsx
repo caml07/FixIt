@@ -34,7 +34,12 @@ interface AuthContextValue {
   state: AuthState;
   signIn: (email: string, password: string) => Promise<User>;
   signOut: () => Promise<void>;
-  activate: (currentPassword: string, newPassword: string) => Promise<void>;
+  activate: (
+    currentPassword: string,
+    newPassword: string,
+    confirmPassword: string,
+    personal?: boolean,
+  ) => Promise<void>;
   retrySession: () => Promise<void>;
   expireSession: () => void;
 }
@@ -87,17 +92,25 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setState({ status: "signed-out", user: null });
   }, []);
 
-  const activate = useCallback(async (currentPassword: string, newPassword: string) => {
-    try {
-      await authApi.activate(currentPassword, newPassword);
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 401) {
-        setState({ status: "signed-out", user: null });
+  const activate = useCallback(
+    async (
+      currentPassword: string,
+      newPassword: string,
+      confirmPassword: string,
+      personal = false,
+    ) => {
+      try {
+        await authApi.activate(currentPassword, newPassword, confirmPassword, personal);
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 401) {
+          setState({ status: "signed-out", user: null });
+        }
+        throw cause;
       }
-      throw cause;
-    }
-    setState({ status: "signed-out", user: null });
-  }, []);
+      setState({ status: "signed-out", user: null });
+    },
+    [],
+  );
 
   const retrySession = useCallback(async () => {
     setState({ status: "loading", user: null });
