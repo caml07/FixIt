@@ -370,6 +370,59 @@ export const ticketsApi = {
     return mapRecord(record, user);
   },
 
+  async edit(
+    ticket: Ticket,
+    draft: Pick<TicketDraft, "title" | "description" | "category" | "urgency">,
+    user: User,
+  ): Promise<Ticket> {
+    if (ticket.version === null)
+      throw new ApiError({
+        status: 409,
+        code: "VERSION_REQUIRED",
+        message: "Reload the ticket before editing.",
+      });
+    const record = await apiRequest<TicketRecord>(
+      `/api/v1/tickets/${ticket.id}`,
+      {
+        method: "PATCH",
+        headers: jsonHeaders(),
+        body: JSON.stringify({
+          title: draft.title,
+          description: draft.description,
+          category: draft.category,
+          reporterUrgency: draft.urgency,
+          expectedVersion: ticket.version,
+        }),
+      },
+      { csrf: true },
+    );
+    return mapRecord(record, user);
+  },
+
+  async reassign(
+    ticket: Ticket,
+    assigneeId: string,
+    reason: string,
+    user: User,
+  ): Promise<Ticket> {
+    if (ticket.version === null)
+      throw new ApiError({
+        status: 409,
+        code: "VERSION_REQUIRED",
+        message: "Reload the ticket before reassigning.",
+      });
+    const record = await apiRequest<TicketRecord>(
+      `/api/v1/tickets/${ticket.id}/assignee`,
+      {
+        method: "PATCH",
+        headers: jsonHeaders(),
+        body: JSON.stringify({ assigneeId, reason, expectedVersion: ticket.version }),
+      },
+      { csrf: true },
+    );
+    return mapRecord(record, user);
+  },
+
   async updateStatus(
     ticket: Ticket,
     status: TicketStatus,

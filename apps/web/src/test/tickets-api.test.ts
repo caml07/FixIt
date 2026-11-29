@@ -103,6 +103,56 @@ afterEach(() => {
 });
 
 describe("ticketsApi against Contract-First 0.5.0", () => {
+  it("edits only allowed fields using the version visible when the form opened", async () => {
+    const mock = vi.mocked(fetch);
+    const csrf = crypto.randomUUID();
+    mock
+      .mockResolvedValueOnce(envelope({ csrfToken: csrf }))
+      .mockResolvedValueOnce(envelope(ticketRecord({ version: 4, title: "Updated" })));
+    const result = await ticketsApi.edit(
+      ticketView({ status: "OPEN" }),
+      {
+        title: "Updated",
+        description: "New description",
+        category: "NETWORK",
+        urgency: "NORMAL",
+      },
+      reporter,
+    );
+    expect(result.version).toBe(4);
+    expect(mock.mock.calls[1]?.[0]).toBe(`/api/v1/tickets/${ticketId}`);
+    expect(JSON.parse(String(mock.mock.calls[1]?.[1]?.body))).toEqual({
+      title: "Updated",
+      description: "New description",
+      category: "NETWORK",
+      reporterUrgency: "NORMAL",
+      expectedVersion: 3,
+    });
+    expect(new Headers(mock.mock.calls[1]?.[1]?.headers).get("X-CSRF-Token")).toBe(
+      csrf,
+    );
+  });
+  it("reassigns with a reason and expectedVersion; preserves eligibility denials", async () => {
+    const mock = vi.mocked(fetch);
+    const csrf = crypto.randomUUID();
+    mock.mockResolvedValueOnce(envelope({ csrfToken: csrf })).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: { code: "ASSIGNEE_INELIGIBLE", message: "Agent is not eligible." },
+        }),
+        { status: 409 },
+      ),
+    );
+    await expect(
+      ticketsApi.reassign(ticketView(), agent.userId, "Workload transfer", admin),
+    ).rejects.toMatchObject({ status: 409, code: "ASSIGNEE_INELIGIBLE" });
+    expect(mock.mock.calls[1]?.[0]).toBe(`/api/v1/tickets/${ticketId}/assignee`);
+    expect(JSON.parse(String(mock.mock.calls[1]?.[1]?.body))).toEqual({
+      assigneeId: agent.userId,
+      reason: "Workload transfer",
+      expectedVersion: 3,
+    });
+  });
   it("loads both permitted Support Agent scopes and maps summary-only records safely", async () => {
     const fetchMock = vi.mocked(fetch);
     fetchMock.mockImplementation(async (input) => {

@@ -27,6 +27,7 @@ import { ApiErrorState } from "../components/ApiErrorState";
 import { Avatar } from "../components/Avatar";
 import { PriorityBadge, StatusBadge, UrgencyBadge } from "../components/Badges";
 import { PageHeader } from "../components/PageHeader";
+import { TicketManagement } from "../components/TicketManagement";
 import { useChatRoom } from "../hooks/useChatRoom";
 import { ApiError, apiErrorMessage } from "../lib/api";
 import { attachmentAccept, validateAttachmentBatch } from "../lib/attachments";
@@ -821,6 +822,17 @@ function TicketDetailView({
         <aside
           className={`ticket-detail-rail ${activeMobileTab === "conversation" ? "mobile-section-hidden" : ""}`}
         >
+          {!isPreview && (
+            <TicketManagement
+              ticket={ticket}
+              user={user}
+              onUpdated={(updated) => {
+                onTicketUpdated(updated);
+                void onReloadEvents().catch(() => undefined);
+              }}
+              onRefresh={onReloadTicket}
+            />
+          )}
           <DetailsPanel
             isPreview={isPreview}
             key={`${ticket.id}:${ticket.priority ?? "unset"}`}
