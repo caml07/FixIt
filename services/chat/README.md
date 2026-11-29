@@ -75,7 +75,7 @@ Con Docker: `docker compose -f compose.chat.yml down`. Ambos conservan volumenes
 
 ## Pendiente de integracion
 
-Tickets real, integracion integral de los tres servicios, emision de cookies y login/CSRF del navegador, integración definitiva con la UI de feat/ui, consumidor JetStream/outbox y recuperacion de su proyeccion. Chat textual no necesita NATS para persistir o autorizar; esta entrega no implementa `ticket:updated` ni declara G1/G3/G4 PASS. Contadores en memoria, fixtures y CA local son para desarrollo. No se hicieron deploy ni cambios Cloud.
+Integracion de navegador HTTPS/NGINX con los tres servicios, integración definitiva con la UI de feat/ui, consumidor JetStream/outbox y recuperacion de su proyeccion. Chat textual no necesita NATS para persistir o autorizar; esta entrega no implementa `ticket:updated` ni declara G1/G3/G4 PASS. Contadores en memoria, fixtures y CA local son para desarrollo. No se hicieron deploy ni cambios Cloud.
 
 ## Prueba local con Auth real
 
@@ -91,3 +91,39 @@ checkout de Auth y comprueba login, envio, historial y rechazo tras logout.
 Tickets sigue siendo un simulador: esta prueba no valida autorizacion real de
 Tickets, HTTPS en navegador ni JetStream. No utiliza la base configurada por
 el usuario. Al terminar elimina los contenedores creados por la prueba.
+
+## Prueba local con Auth y Tickets reales (OpenAPI 0.5.0)
+
+Preparar tres checkouts independientes: Chat, Auth y Tickets. Usar Node 24
+y dependencias instaladas con `npm ci` en la raiz de Auth, en
+`services/tickets` y en `services/chat`. Compilar Tickets con
+`npm run build` desde su paquete. Desde la raiz de Chat:
+
+```sh
+FIXIT_AUTH_ROOT=/ruta/al/checkout/auth \
+FIXIT_TICKETS_ROOT=/ruta/al/checkout/tickets/services/tickets \
+CONTAINER_ENGINE=podman sh services/chat/scripts/test-real-auth.sh
+```
+
+El runner utiliza PostgreSQL 17 y MongoDB 8 desechables, migraciones reales,
+roles SQL separados y cuentas sinteticas. Con `FIXIT_TICKETS_ROOT` definido
+no utiliza simuladores: levanta los controladores HTTP de Auth y Tickets y el
+servidor Socket.IO de Chat. Si se omite esa variable, conserva la prueba
+anterior de Auth real con Tickets simulado.
+
+Verificado localmente el 28 nov 2026 con Auth `37ffc4f`, Tickets
+`1d082c3`, Chat basado en `583c4ad` y Node 24.22.3:
+
+- Reporter crea un ticket OPEN; el historial autorizado esta vacio y join
+  se rechaza hasta el claim.
+- El agente asignado recibe mensajes por WebSocket; los reintentos conservan
+  el mismo ACK y no duplican la persistencia.
+- Un Reporter ajeno no lee ni entra a la sala.
+- Admin reasigna; el agente anterior pierde acceso a historial, envio y
+  broadcasts posteriores; el nuevo agente accede al historial existente.
+- El cierre conserva historial pero rechaza escrituras; logout revoca la
+  sesion y una caida de Tickets bloquea nuevas operaciones de Chat.
+
+Limites: se verifica la integracion de controladores y permisos, no el
+arranque productivo completo, NGINX/Cloudflare, navegador, JetStream ni
+recuperacion de su proyeccion. No se usaron bases compartidas ni AWS.
