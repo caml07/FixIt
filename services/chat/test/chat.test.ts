@@ -6,6 +6,7 @@ import { io } from "socket.io-client";
 import {
   adminId,
   agentId,
+  demoSessionIds,
   inProgressTicketId,
   openTicketId,
   otherId,
@@ -23,6 +24,41 @@ test("conserva denegaciones HTTP de usuario del servicio Tickets", async (t) => 
     s.fixtures.state.authorizeHttpStatus = code;
     assert.equal((await s.history()).status, code);
   }
+});
+
+test("message notification outside room contains only IDs and excludes other reporters", async (t) => {
+  const s = await scenario(t);
+  const sender = await s.connect();
+  const outsider = await s.connect("fixture-other");
+  const agent = await s.connect("fixture-agent");
+  const forbidden: unknown[] = [];
+  for (const socket of [sender, outsider]) {
+    socket.on("chat:notification", (value) => forbidden.push(value));
+    socket.on("chat:message", (value) => forbidden.push(value));
+  }
+  const received = Promise.withResolvers<unknown>();
+  agent.once("chat:notification", received.resolve);
+  agent.on("chat:message", (value) => forbidden.push(value));
+  const ack = await sender
+    .timeout(2000)
+    .emitWithAck("chat:send", {
+      ticketId,
+      clientMessageId: randomUUID(),
+      body: "Synthetic message",
+    });
+  assert.equal(ack.ok, true);
+  const notification = await Promise.race([
+    received.promise,
+    new Promise((_, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("Missing notification")),
+        2000,
+      );
+      timer.unref();
+    }),
+  ]);
+  assert.deepEqual(notification, { ticketId, messageId: ack.data.messageId });
+  assert.deepEqual(forbidden, []);
 });
 
 test("mensaje confirmado se recupera por HTTP y sobrevive reinicio de Chat", async (t) => {
@@ -435,21 +471,21 @@ test("local preview auth issues host-only secure cookies for synthetic roles", a
   const accounts = [
     {
       role: "REPORTER",
-      token: "fixture-reporter",
+      token: demoSessionIds.reporter,
       userId: reporterId,
       displayName: "Alex Morgan",
       email: "alex.morgan@fixit.local",
     },
     {
       role: "SUPPORT_AGENT",
-      token: "fixture-agent",
+      token: demoSessionIds.agent,
       userId: agentId,
       displayName: "Jordan Lee",
       email: "jordan.lee@fixit.local",
     },
     {
       role: "ADMIN",
-      token: "fixture-admin",
+      token: demoSessionIds.admin,
       userId: adminId,
       displayName: "Taylor Brooks",
       email: "taylor.brooks@fixit.local",
@@ -568,7 +604,7 @@ test("preview login accepts only the three synthetic accounts and local passphra
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       email: "jordan.lee@fixit.local",
-      password: "not-the-preview-password",
+      password: "wrong",
     }),
   });
   assert.equal(invalidPassword.status, 401);

@@ -12,7 +12,15 @@ const env = z
     CHAT_SEND_LIMIT: z.coerce.number().int().positive().default(30),
     CHAT_READ_LIMIT: z.coerce.number().int().positive().default(120),
     INTERNAL_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
+    CHAT_NATS_URL: z
+      .string()
+      .regex(/^tls:\/\//)
+      .optional(),
+    CHAT_NATS_TOKEN: z.string().min(16).optional(),
   })
+  .refine(
+    (value) => Boolean(value.CHAT_NATS_URL) === Boolean(value.CHAT_NATS_TOKEN),
+  )
   .safeParse(process.env);
 if (!env.success) {
   process.stderr.write("Chat: configuracion invalida\n");
@@ -31,6 +39,14 @@ try {
     sendLimit: value.CHAT_SEND_LIMIT,
     readLimit: value.CHAT_READ_LIMIT,
     timeoutMs: value.INTERNAL_TIMEOUT_MS,
+    broker:
+      value.CHAT_NATS_URL && value.CHAT_NATS_TOKEN
+        ? {
+            endpoint: value.CHAT_NATS_URL,
+            token: value.CHAT_NATS_TOKEN,
+            tls: true,
+          }
+        : undefined,
   });
   process.stdout.write(
     `${JSON.stringify({ event: "chat.started", port: value.PORT })}\n`,

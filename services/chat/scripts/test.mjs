@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 
 const engine = process.env.CONTAINER_ENGINE || "podman";
 const name = `fixit-chat-test-${randomUUID()}`;
+const natsName = `fixit-chat-nats-${randomUUID()}`;
 const owned = !process.env.MONGO_URI;
 try {
   if (owned) {
@@ -49,12 +50,49 @@ try {
     );
     process.env.TEST_MONGO_CONTAINER = name;
   }
+  const natsToken = randomUUID();
+  execFileSync(
+    engine,
+    [
+      "run",
+      "-d",
+      "--name",
+      natsName,
+      "-p",
+      "127.0.0.1::4222",
+      "docker.io/library/nats:2.14.10-alpine",
+      "-js",
+      "-sd",
+      "/data",
+      "--auth",
+      natsToken,
+    ],
+    { stdio: "pipe" },
+  );
+  const natsPort = execFileSync(engine, ["port", natsName, "4222/tcp"], {
+    encoding: "utf8",
+  })
+    .trim()
+    .split(":")
+    .at(-1);
+  if (!/^\d+$/.test(natsPort ?? ""))
+    throw new Error("Missing local NATS test port");
+  process.env.TEST_NATS_URL = `nats://127.0.0.1:${natsPort}`;
+  process.env.TEST_NATS_TOKEN = natsToken;
   const result = spawnSync(
     process.execPath,
-    ["--import", "tsx", "--test", "--test-concurrency=1", "test/chat.test.ts"],
+    [
+      "--import",
+      "tsx",
+      "--test",
+      "--test-concurrency=1",
+      "test/chat.test.ts",
+      "test/ticket-events.test.ts",
+    ],
     { stdio: "inherit", env: process.env },
   );
   process.exitCode = result.status ?? 1;
 } finally {
+  spawnSync(engine, ["rm", "-fv", natsName], { stdio: "ignore" });
   if (owned) spawnSync(engine, ["rm", "-fv", name], { stdio: "ignore" });
 }

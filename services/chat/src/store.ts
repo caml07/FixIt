@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import { ChatError, cursor, type Message, message } from "./contracts.js";
+import { projections } from "./projection.js";
 
 export async function openStore(uri: string) {
   const connection = await mongoose
@@ -50,7 +51,12 @@ export async function openStore(uri: string) {
       createdAt: row.createdAt,
     });
   }
+  if (!connection.db) {
+    await connection.close();
+    throw new Error("Mongo database unavailable");
+  }
   return {
+    projection: projections(connection.db),
     close: () => connection.close(),
     async save(input: Omit<Message, "id" | "createdAt">) {
       try {

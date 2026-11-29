@@ -16,6 +16,11 @@ import {
 } from "./contracts.js";
 import { permissions } from "./permissions.js";
 import { openStore } from "./store.js";
+import {
+  type BrokerConfig,
+  startTicketEvents,
+  type TicketEvent,
+} from "./ticket-events.js";
 
 export type ChatOptions = {
   mongoUri: string;
@@ -28,6 +33,7 @@ export type ChatOptions = {
   timeoutMs?: number;
   sendLimit?: number;
   readLimit?: number;
+  broker?: BrokerConfig;
 };
 export async function startChat(options: ChatOptions) {
   const store = await openStore(options.mongoUri);
@@ -138,7 +144,6 @@ export async function startChat(options: ChatOptions) {
   });
   async function broadcast(message: Message) {
     for (const recipient of io.sockets.sockets.values()) {
-      if (!recipient.rooms.has(message.ticketId)) continue;
       try {
         const token = sessionCookie(recipient.handshake.headers.cookie);
         const identity = await access.identity(token);
@@ -156,11 +161,40 @@ export async function startChat(options: ChatOptions) {
         );
         if (allowed.actorId !== identity.userId)
           throw new ChatError("DEPENDENCY_UNAVAILABLE");
-        if (recipient.connected && recipient.rooms.has(message.ticketId))
-          recipient.emit("chat:message", message);
+        if (recipient.connected) {
+          if (recipient.rooms.has(message.ticketId))
+            recipient.emit("chat:message", message);
+          else if (identity.userId !== message.senderId)
+            recipient.emit("chat:notification", {
+              ticketId: message.ticketId,
+              messageId: message.id,
+            });
+        }
       } catch (error) {
         if (publicError(error).code !== "DEPENDENCY_UNAVAILABLE")
           await recipient.leave(message.ticketId);
+      }
+    }
+  }
+  async function notifyTicket(event: TicketEvent) {
+    const ticketId = event.aggregateId;
+    for (const socket of io.sockets.sockets.values()) {
+      try {
+        const token = sessionCookie(socket.handshake.headers.cookie);
+        const identity = await access.identity(token);
+        if (event.type === "ticket.created.v1" && identity.role !== "ADMIN")
+          continue;
+        const allowed = await access.authorize(token, ticketId, "chat.read");
+        if (allowed.actorId !== identity.userId)
+          throw new ChatError("DEPENDENCY_UNAVAILABLE");
+        if (socket.connected)
+          socket.emit("ticket:updated", {
+            ticketId,
+            version: allowed.ticketVersion,
+          });
+      } catch (error) {
+        if (publicError(error).code !== "DEPENDENCY_UNAVAILABLE")
+          await socket.leave(ticketId);
       }
     }
   }
@@ -242,12 +276,16 @@ export async function startChat(options: ChatOptions) {
   const address = http.address();
   if (!address || typeof address === "string")
     throw new Error("Missing TCP address");
+  const events = options.broker
+    ? startTicketEvents(options.broker, access, store.projection, notifyTicket)
+    : undefined;
   let closed = false;
   return {
     url: `http://127.0.0.1:${address.port}`,
     async close() {
       if (closed) return;
       closed = true;
+      await events?.close();
       await new Promise<void>((resolve) => io.close(() => resolve()));
       await store.close();
     },

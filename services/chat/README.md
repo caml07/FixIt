@@ -47,7 +47,7 @@ Estas cadenas y el bearer `fixture-service-not-production` son fixtures publicos
 
 ## Pruebas
 
-18 pruebas de integración locales verificadas antes de separar ramas. No se afirma integración de producción.
+20 pruebas de integración locales, incluida la proyección durable de JetStream y los avisos de mensaje fuera de sala. No se afirma integración de producción.
 
 Desde `services/chat`:
 
@@ -59,7 +59,7 @@ npm run build
 npm audit --audit-level=high
 ```
 
-`npm test` crea Mongo en un contenedor desechable con puerto aleatorio ligado a loopback, usa una base aleatoria por escenario y elimina solo su contenedor al terminar. Requiere Podman; con Docker usar `CONTAINER_ENGINE=docker npm test`. El test de caida detiene y recupera exclusivamente ese contenedor. Si se proporciona `MONGO_URI`, usar una base de pruebas desechable: se omite la parada del motor externo y no se elimina su almacenamiento.
+`npm test` crea Mongo y NATS JetStream en contenedores desechables con puertos aleatorios ligados a loopback, usa una base aleatoria por escenario y elimina solo sus contenedores al terminar. Requiere Podman; con Docker usar `CONTAINER_ENGINE=docker npm test`. El test de caida detiene y recupera exclusivamente ese contenedor Mongo. Si se proporciona `MONGO_URI`, usar una base de pruebas desechable: se omite la parada del motor externo y no se elimina su almacenamiento.
 
 El runner verifica persistencia tras reiniciar Chat, reintentos concurrentes, conflicto por texto cambiado, revocacion, reasignacion en vuelo, BOLA, limites compartidos por usuario, UTF-8, paginacion, estados de lectura, Origin y caida de dependencias. No reemplaza pruebas con Auth/Tickets reales.
 
@@ -75,7 +75,7 @@ Con Docker: `docker compose -f compose.chat.yml down`. Ambos conservan volumenes
 
 ## Pendiente de integracion
 
-Integracion de navegador HTTPS/NGINX con los tres servicios, integración definitiva con la UI de feat/ui, consumidor JetStream/outbox y recuperacion de su proyeccion. Chat textual no necesita NATS para persistir o autorizar; esta entrega no implementa `ticket:updated` ni declara G1/G3/G4 PASS. Contadores en memoria, fixtures y CA local son para desarrollo. No se hicieron deploy ni cambios Cloud.
+El entorno integrado en `infra/local/` verifica HTTPS/WSS con Auth, Tickets, Chat y React reales. Para habilitar el consumidor, proporcionar `CHAT_NATS_URL` (tls://), `CHAT_NATS_TOKEN` y la CA correspondiente a Node mediante `NODE_EXTRA_CA_CERTS`. Ambos parámetros NATS deben estar presentes o ausentes juntos; sin ellos Chat textual continúa funcionando, sin avisos de Tickets. El stream debe existir; Chat crea o recupera el durable `chat-ticket-projection-v1`, reconcilia el snapshot al arrancar y cada 60 s, y conserva una marca monotónica por ticket en Mongo. ACK posterior a persistencia; mensajes inválidos terminan con log seguro y los fallos transitorios tienen hasta diez entregas (reconciliación periódica de estado, sin historial de avisos). No se afirma entrega linealizable ni exactamente una vez, ni G1/G3/G4 PASS formal. Contadores en memoria, fixtures y CA local son para desarrollo. No se hicieron deploy ni cambios Cloud.
 
 ## Prueba local con Auth real
 

@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "lint": "biome check src local test scripts integration",
     "format": "biome check --write src local test scripts",
@@ -15,6 +17,8 @@
     "mock": "tsx local/main.ts"
   },
   "dependencies": {
+    "@nats-io/jetstream": "3.4.0",
+    "@nats-io/transport-node": "3.4.0",
     "express": "5.3.0",
     "mongoose": "9.12.3",
     "rate-limiter-flexible": "11.5.0",

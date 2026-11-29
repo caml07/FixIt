@@ -11,6 +11,12 @@ export const reporterId = "22222222-2222-4222-8222-222222222222";
 export const agentId = "33333333-3333-4333-8333-333333333333";
 export const otherId = "44444444-4444-4444-8444-444444444444";
 export const adminId = "55555555-5555-4555-8555-555555555555";
+// Public identifiers for the isolated demo fixture; never valid in real Auth.
+export const demoSessionIds = {
+  reporter: "fixture-reporter",
+  agent: "fixture-agent",
+  admin: "fixture-admin",
+} as const;
 export async function startFixtures(
   options: { port?: number; host?: string; serviceToken?: string } = {},
 ) {
@@ -30,21 +36,21 @@ export async function startFixtures(
   ]);
   const demoAccounts = {
     REPORTER: {
-      token: "fixture-reporter",
+      token: demoSessionIds.reporter,
       role: "REPORTER",
       userId: reporterId,
       displayName: "Alex Morgan",
       email: "alex.morgan@fixit.local",
     },
     SUPPORT_AGENT: {
-      token: "fixture-agent",
+      token: demoSessionIds.agent,
       role: "SUPPORT_AGENT",
       userId: agentId,
       displayName: "Jordan Lee",
       email: "jordan.lee@fixit.local",
     },
     ADMIN: {
-      token: "fixture-admin",
+      token: demoSessionIds.admin,
       role: "ADMIN",
       userId: adminId,
       displayName: "Taylor Brooks",
@@ -569,6 +575,32 @@ export async function startFixtures(
     if (!code && parsed.data.action === "chat.write")
       await hooks.afterWriteAuthorization?.();
     res.json({ data, requestId: randomUUID() });
+  });
+  app.get("/internal/v1/tickets/chat-snapshot", (req, res) => {
+    if (state.ticketsDown) {
+      res.status(503).end();
+      return;
+    }
+    const cursor = typeof req.query.cursor === "string" ? req.query.cursor : "";
+    const items = [...ticketStates.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .filter(([id]) => id > cursor)
+      .map(([ticketId, ticket]) => ({
+        ticketId,
+        reporterId,
+        assigneeId: ticket.assigneeId,
+        status: ticket.status,
+        version: ticket.version,
+      }));
+    // Deliberately split even small fixtures to exercise snapshot pagination.
+    const page = items.slice(0, 2);
+    res.json({
+      data: {
+        items: page,
+        page: { nextCursor: items.length > 2 ? page.at(-1)?.ticketId : null },
+      },
+      requestId: randomUUID(),
+    });
   });
   app.get("/internal/v1/tickets/:id/chat-audience", (req, res) => {
     if (state.ticketsDown) {

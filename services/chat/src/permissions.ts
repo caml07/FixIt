@@ -5,6 +5,7 @@ import {
   ChatError,
   permission,
   session,
+  uuid,
 } from "./contracts.js";
 
 export function permissions(options: {
@@ -72,6 +73,18 @@ export function permissions(options: {
         options.ticketsUrl,
         `/internal/v1/tickets/${ticketId}/chat-audience`,
         audience,
+      );
+    },
+    snapshot(cursor: string | null) {
+      const query = new URLSearchParams({ limit: "100" });
+      if (cursor) query.set("cursor", cursor);
+      return call(
+        options.ticketsUrl,
+        `/internal/v1/tickets/chat-snapshot?${query}`,
+        z.object({
+          items: z.array(audience.extend({ ticketId: uuid })).max(100),
+          page: z.object({ nextCursor: z.string().min(1).max(512).nullable() }),
+        }),
       );
     },
   };
