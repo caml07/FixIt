@@ -13,6 +13,7 @@ const profiles = {
   demo: ["https://localhost:8443", "fixit-integration", "local-stack"],
   recovery: ["https://localhost:9443", "fixit-recovery", "recovery"],
   restore: ["https://localhost:10443", "fixit-restore", "restore"],
+  verification: ["https://localhost:11443", "fixit-verification", "verification"],
 };
 const profile = process.env.FIXIT_LOCAL_PROFILE ?? "demo";
 assert.ok(Object.hasOwn(profiles, profile), "Unknown local profile");

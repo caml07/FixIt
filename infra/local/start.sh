@@ -7,6 +7,7 @@ profile=${FIXIT_LOCAL_PROFILE:-demo}
 case "$profile" in
   demo) prefix=fixit-integration; gateway_port=8443; state="$root/.gate2-work/local-stack/runtime" ;;
   recovery) prefix=fixit-recovery; gateway_port=9443; state="$root/.gate2-work/recovery/runtime" ;;
+  verification) prefix=fixit-verification; gateway_port=11443; state="$root/.gate2-work/verification/runtime" ;;
   *) echo 'Unknown local profile' >&2; exit 1 ;;
 esac
 network="$prefix-net"
@@ -26,9 +27,16 @@ for part in postgres mongo nats attachments; do
     echo "Volume already exists: $prefix-$part-data" >&2; exit 1
   fi
 done
-for image in auth tickets chat; do
-  podman image exists "localhost/fixit-integration-$image" || {
-    echo "Build localhost/fixit-integration-$image first." >&2; exit 1;
+chat_image=localhost/fixit-integration-chat
+if [ "$profile" = verification ]; then
+  chat_image=localhost/fixit-verification-chat
+fi
+if [ "$profile" = verification ] && podman volume exists "$prefix-mongo-config-data"; then
+  echo "Volume already exists: $prefix-mongo-config-data" >&2; exit 1
+fi
+for image in localhost/fixit-integration-auth localhost/fixit-integration-tickets "$chat_image"; do
+  podman image exists "$image" || {
+    echo "Build $image first." >&2; exit 1;
   }
 done
 test -f apps/web/dist/index.html
@@ -81,9 +89,29 @@ podman network create "$network" >/dev/null
 for part in postgres mongo nats attachments; do
   podman volume create --label "fixit.local-profile=$profile" "$prefix-$part-data" >/dev/null
 done
-run() { part=$1; shift; podman run -d --name "$prefix-$part" --label fixit.local-integration=true --label "fixit.local-profile=$profile" --network "$network" --network-alias "$part" "$@" >/dev/null; }
+if [ "$profile" = verification ]; then
+  podman volume create --label "fixit.local-profile=$profile" "$prefix-mongo-config-data" >/dev/null
+fi
+run() {
+  part=$1; shift
+  if [ "$profile" = verification ]; then
+    case "$part" in
+      postgres) cpu=0.75; mem=768m ;;
+      mongo) cpu=1; mem=1024m ;;
+      auth|tickets|chat) cpu=0.5; mem=512m ;;
+      nats) cpu=0.25; mem=256m ;;
+      nginx) cpu=0.25; mem=128m ;;
+    esac
+    set -- --pull=never --cpus "$cpu" --memory "$mem" "$@"
+  fi
+  podman run -d --name "$prefix-$part" --label fixit.local-integration=true --label "fixit.local-profile=$profile" --network "$network" --network-alias "$part" "$@" >/dev/null
+}
 run postgres --env-file "$state/postgres.env" -p 127.0.0.1::5432 -v "$prefix-postgres-data:/var/lib/postgresql/data" docker.io/library/postgres:17-alpine
-run mongo --env-file "$state/mongo.env" -v "$prefix-mongo-data:/data/db" -v "$state/mongo-init.js:/docker-entrypoint-initdb.d/01-chat.js:ro,Z" docker.io/library/mongo:8.0
+if [ "$profile" = verification ]; then
+  run mongo --env-file "$state/mongo.env" -v "$prefix-mongo-data:/data/db" -v "$prefix-mongo-config-data:/data/configdb" -v "$state/mongo-init.js:/docker-entrypoint-initdb.d/01-chat.js:ro,Z" docker.io/library/mongo:8.0
+else
+  run mongo --env-file "$state/mongo.env" -v "$prefix-mongo-data:/data/db" -v "$state/mongo-init.js:/docker-entrypoint-initdb.d/01-chat.js:ro,Z" docker.io/library/mongo:8.0
+fi
 run nats -p 127.0.0.1::4222 -v "$prefix-nats-data:/data" -v "$state/nats.conf:/etc/nats/nats-server.conf:ro,Z" -v "$state/nats-tls:/etc/nats/certs:ro,Z" docker.io/library/nats:2.14.10-alpine
 wait_for() { label=$1; shift; n=0; until "$@" >/dev/null 2>&1; do n=$((n+1)); if [ "$n" -ge 60 ]; then echo "$label readiness timed out" >&2; return 1; fi; sleep 1; done; }
 wait_for PostgreSQL podman exec "$prefix-postgres" pg_isready -h 127.0.0.1 -U postgres
@@ -102,15 +130,17 @@ GRANT SELECT, INSERT, UPDATE ON tickets.support_tickets TO tickets_local;
 GRANT INSERT ON tickets.ticket_attachments, tickets.ticket_timeline, tickets.outbox TO tickets_local;
 GRANT UPDATE (attempts, published_at) ON tickets.outbox TO tickets_local;
 SQL
-FIXIT_LOCAL_STATE="$state" node infra/local/seed.mjs | podman exec -i "$prefix-postgres" psql -Xq -v ON_ERROR_STOP=1 -U postgres
+FIXIT_LOCAL_PROFILE="$profile" FIXIT_LOCAL_STATE="$state" node infra/local/seed.mjs | podman exec -i "$prefix-postgres" psql -Xq -v ON_ERROR_STOP=1 -U postgres
 test -s "$state/accounts.json"
-wait_for MongoDB podman exec "$prefix-mongo" mongosh --quiet --eval 'quit(db.runCommand({ping:1}).ok ? 0 : 1)'
+# The init entrypoint temporarily listens on loopback; wait for the final
+# network listener and the actual least-privilege Chat credentials.
+wait_for MongoDB podman exec "$prefix-mongo" mongosh --host mongo --quiet --eval 'const d=db.getSiblingDB("fixit_chat"); if(!d.auth("chat",process.env.CHAT_DB_PASSWORD).ok) quit(2); quit(d.runCommand({ping:1}).ok ? 0 : 1)'
 natsport=$(podman port "$prefix-nats" 4222/tcp | sed 's/.*://')
 case "$natsport" in ''|*[!0-9]*) exit 1;; esac
 FIXIT_NATS_PORT="$natsport" FIXIT_NATS_TOKEN="$nats_token" NODE_EXTRA_CA_CERTS="$certs/ca.crt" node infra/local/provision-nats.mjs
 run auth --env-file "$state/auth.env" -v "$state/blocklist.txt:/run/fixit/blocklist.txt:ro,Z" localhost/fixit-integration-auth
 run tickets --env-file "$state/tickets.env" -v "$prefix-attachments-data:/var/lib/fixit/attachments:U" -v "$state/tickets-trust/ca.crt:/run/fixit/ca.crt:ro,Z" localhost/fixit-integration-tickets
-run chat --env-file "$state/chat.env" -v "$state/chat-trust/ca.crt:/run/fixit/ca.crt:ro,Z" localhost/fixit-integration-chat
+run chat --env-file "$state/chat.env" -v "$state/chat-trust/ca.crt:/run/fixit/ca.crt:ro,Z" "$chat_image"
 for part in auth tickets chat; do
   case "$part" in auth) port=3001;; tickets) port=3002;; chat) port=4000;; esac
   wait_for "$part" podman exec "$prefix-$part" node -e "fetch('http://127.0.0.1:$port/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"

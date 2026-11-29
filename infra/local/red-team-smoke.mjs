@@ -3,9 +3,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-const origin = "https://localhost:8443";
+const verification = process.env.FIXIT_LOCAL_PROFILE === "verification";
+const origin = verification ? "https://localhost:11443" : "https://localhost:8443";
 const foreignOrigin = "https://untrusted.invalid";
 const state = process.env.FIXIT_LOCAL_STATE;
+if (verification) {
+  assert.equal(state, join(process.cwd(), ".gate2-work/verification/runtime"));
+  assert.equal(process.env.NODE_EXTRA_CA_CERTS, join(state, "certs/ca.crt"));
+}
 assert.ok(state && process.env.NODE_EXTRA_CA_CERTS, "Local fixture directory and CA required");
 const fixtures = JSON.parse(readFileSync(join(state, "accounts.json"), "utf8"));
 const sessions = [];
