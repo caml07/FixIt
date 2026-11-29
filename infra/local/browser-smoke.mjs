@@ -17,7 +17,9 @@ const profiles = {
 const profile = process.env.FIXIT_LOCAL_PROFILE ?? "demo";
 assert.ok(Object.hasOwn(profiles, profile), "Unknown local profile");
 const [origin, prefix, directory] = profiles[profile];
-assert.equal(state, join(process.cwd(), ".gate2-work", directory, "runtime"));
+const validStates = [join(process.cwd(), ".gate2-work", directory, "runtime")];
+if (profile === "demo") validStates.push(join(process.cwd(), ".gate2-work", "demo-migrated", "runtime"));
+assert.ok(validStates.includes(state), "Unexpected runtime directory");
 const postgres = prefix + "-postgres";
 const accounts = JSON.parse(readFileSync(join(state, "accounts.json"), "utf8"));
 const certificate = new X509Certificate(readFileSync(join(state, "certs/nginx.crt")));
