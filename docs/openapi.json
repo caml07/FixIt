@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "FixIt API — Contract-First",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "description": "Contrato 0.5.0: respuesta 422 para paginacion invalida del timeline aprobada por el propietario; revision tecnica del equipo y G1 pendientes. Contrato 0.4.0 de readiness y resultados inciertos aprobado anteriormente. Sin cambio de Prisma, SQL ni Socket.IO. El proxy solo publica /api/v1 y /health; /internal/v1 es exclusivo de la red interna."
   },
   "servers": [
@@ -92,25 +92,72 @@
     },
     "/internal/v1/auth/ready": {
       "get": {
-        "tags": ["Internal"],
+        "tags": [
+          "Internal"
+        ],
         "summary": "Comprobar disponibilidad interna de Auth y PostgreSQL",
         "description": "Acceso exclusivo a red interna con bearer de Tickets o Chat; no publicar por proxy. La respuesta indica si el proceso Auth pudo completar, dentro de 3 segundos, una consulta de solo lectura a usuarios y sesiones con el rol de Auth. No garantiza que el pool principal ni las proximas operaciones esten disponibles. No almacenar respuestas ni revelar detalles de base, credenciales o errores internos. /health sigue siendo liveness.",
         "operationId": "get__internal_v1_auth_ready",
-        "security": [{ "serviceBearer": [] }],
+        "security": [
+          {
+            "serviceBearer": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "Auth responde y la consulta de prueba a PostgreSQL termino dentro del plazo",
-            "content": { "application/json": { "schema": {
-              "type": "object", "additionalProperties": false,
-              "properties": {
-                "data": { "type": "object", "additionalProperties": false, "properties": { "status": { "type": "string", "const": "ready" } }, "required": ["status"] },
-                "requestId": { "type": "string", "format": "uuid" }
-              },
-              "required": ["data", "requestId"]
-            } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "ready"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
+                }
+              }
+            }
           },
-          "401": { "description": "Credencial interna invalida", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "503": { "description": "La consulta fallo o no termino dentro del plazo", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "401": {
+            "description": "Credencial interna invalida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "La consulta fallo o no termino dentro del plazo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         },
         "x-internal": true
       }
@@ -431,7 +478,7 @@
         ],
         "summary": "Activar credencial personal",
         "operationId": "post__api_v1_auth_password_activate",
-        "description": "Solo session PASSWORD_CHANGE_ONLY; aplica blocklist, Argon2id y vencimiento de temporal.",
+        "description": "Solo session PASSWORD_CHANGE_ONLY; aplica blocklist, Argon2id y vencimiento de temporal. Requiere confirmPassword igual a newPassword.",
         "parameters": [
           {
             "name": "X-CSRF-Token",
@@ -457,11 +504,17 @@
                   "newPassword": {
                     "type": "string",
                     "minLength": 15
+                  },
+                  "confirmPassword": {
+                    "type": "string",
+                    "minLength": 15,
+                    "description": "Debe coincidir con newPassword."
                   }
                 },
                 "required": [
                   "currentPassword",
-                  "newPassword"
+                  "newPassword",
+                  "confirmPassword"
                 ]
               }
             }
@@ -3724,6 +3777,122 @@
           }
         },
         "x-internal": true
+      }
+    },
+    "/api/v1/auth/password/change": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Cambiar contraseña personal",
+        "operationId": "post__api_v1_auth_password_change",
+        "description": "Solo sesion FULL de cuenta ACTIVE (incluido Admin). Verifica contraseña actual y confirmación; aplica blocklist y Argon2id. Revoca todas las sesiones, audita PASSWORD_CHANGED y exige nuevo login.",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "Token ligado a la sesion, ademas de Origin/Fetch Metadata validos",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "currentPassword": {
+                    "type": "string"
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 15
+                  },
+                  "confirmPassword": {
+                    "type": "string",
+                    "minLength": 15,
+                    "description": "Debe coincidir con newPassword."
+                  }
+                },
+                "required": [
+                  "currentPassword",
+                  "newPassword",
+                  "confirmPassword"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Contraseña cambiada; todas las sesiones revocadas y cookie borrada."
+          },
+          "401": {
+            "description": "Sesion inexistente, expirada o revocada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol o permiso insuficiente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos invalidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de intentos excedido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependencia indispensable indisponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cuenta o contraseña cambiaron durante la operación.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
