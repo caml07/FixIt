@@ -26,11 +26,20 @@ NGINX es el punto de entrada HTTPS/WSS. Los servicios y MongoDB se comunican por
 ```sh
 FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/browser-smoke.mjs
 FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/admin-browser-smoke.mjs
+sh infra/local/rate-limit-smoke.sh
 ```
 
 Si Playwright requiere un Chromium instalado por separado, definir `FIXIT_CHROMIUM_PATH` con su ejecutable. El smoke usa cinco sesiones aisladas y la UI real: crea un ticket con PNG sintético, edita mientras está OPEN, rechaza edición obsoleta o posterior al claim, reasigna por Admin y verifica que el agente anterior pierde lecturas, historial y acceso a mensajes nuevos incluso con su socket abierto. El agente nuevo conversa y resuelve; el Reporter cierra sin recarga manual gracias a JetStream y WSS. También verifica timeline, CSRF, aislamiento entre reporters y publicación del outbox. Las capturas quedan en `runtime/evidence/`.
 
 El smoke de administración usa el Admin inicial y crea un Reporter sintético adicional, comprueba la activación obligatoria, denegación de la API administrativa al Reporter, reset con revocación de sesión y desactivación/reactivación. Deja esa cuenta de prueba desactivada; nunca modifica las cuentas existentes ni captura contraseñas temporales. La pantalla real `/users` lista las cuentas desde Auth; solo permite crear Reporter y Support agent, y protege el Admin inicial. Las credenciales emitidas se muestran una vez y no se guardan en almacenamiento del navegador.
+
+### Protección contra solicitudes excesivas
+
+NGINX limita las solicitudes API y handshakes Socket.IO por IP TCP observada (30/s, ráfaga adicional de 60) y aplica un presupuesto más estricto al login (1/s, ráfaga adicional de 5). Devuelve `429` JSON con `Retry-After: 2` como espera orientativa; no bloquea estáticos ni health. Auth conserva su límite de 20 solicitudes de login por 15 minutos, que incluye intentos exitosos, y su `Retry-After` original llega al navegador. React deshabilita temporalmente Sign in, limpia la contraseña y presenta cuenta regresiva; no reintenta automáticamente. Recargar puede eliminar el contador visual, pero no reinicia el límite del servidor.
+
+`rate-limit-smoke.sh` valida NGINX con un upstream sintético en un contenedor separado sin red externa, sin cuentas ni secretos del stack; comprueba ambas cuotas, rechazo, cabeceras de IP no confiables, preservación de `Retry-After` del upstream y recuperación. No realizar pruebas de saturación contra el stack compartido. No confundir los presupuestos de conexión HTTP con el límite de mensajes Socket.IO de Chat.
+
+Limitación local: Podman/NGINX pueden compartir una IP observada entre clientes; Auth todavía identifica el salto NGINX como su peer, no al cliente original. No habilitar `trust proxy` indiscriminadamente ni confiar en X-Forwarded-For de Internet. Antes de Cloud, revisar con Auth la topología Cloudflare→NGINX→Auth y los límites por identidad/IP, incluyendo almacenamiento compartido y protección frente a tráfico distribuido. Los contadores actuales son locales al proceso/gateway; no son un firewall DDoS ni un bloqueo permanente de cuenta.
 
 ## Detener
 
