@@ -73,3 +73,7 @@ Dependency RFC: `swagger-ui-dist@5.36.0` (Apache-2.0) fijado como devDependency 
 ### Cobertura y evidencia de defensa
 
 Ver [matriz de verificación local](../../docs/019.Local-Verification.md) y ejecutar `sh scripts/ci/check-coverage.sh` desde la raíz con dependencias instaladas y motor Docker compatible. Los resultados quedan fuera de Git.
+
+### Red Team local acotado
+
+Desde la raíz: `FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" NODE_EXTRA_CA_CERTS="$PWD/.gate2-work/local-stack/runtime/certs/ca.crt" node infra/local/red-team-smoke.mjs`. Usa Reporter y Other sintéticos ya activos y un ticket propio de Reporter; 26 comprobaciones, sin cambiar cuentas/tickets, no imprime credenciales. Complementar con `sh infra/local/rate-limit-smoke.sh` (fixture aislado). No lanzar contra sistemas externos ni confundir con pentest completo.
