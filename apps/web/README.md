@@ -42,7 +42,7 @@ The UI now:
 - Uploads evidence one file at a time with `expectedVersion`, and exposes authorized downloads. Upload UI follows the reporter/open-ticket rule and file limits.
 - Presents recovery views for 401, 403, 404, 409, 413, 415, 422, 429, 501, 502, 503 and 504. A lost/503 mutation response is treated as unconfirmed; the UI asks the user to inspect the ticket rather than retrying automatically.
 
-User administration is intentionally not represented by synthetic data in real mode yet. The `/users` route displays a clear 501 not-connected view; the preview still offers its synthetic sample-user workflow.
+In real mode, `/users` uses the administrative Auth endpoints for listing, provisioning, password reset, disable and reactivate. Temporary credentials stay in component memory and the initial Admin is protected. The preview retains its synthetic sample-user workflow. Reporter-owned OPEN tickets can be edited; Admin can reassign ASSIGNED/IN_PROGRESS tickets to another active Support Agent with a reason. Both forms submit the version observed when opened and require review after a conflict. Backend authorization remains authoritative.
 
 ## Verification
 
@@ -75,6 +75,6 @@ Set `FIXIT_CHROMIUM_PATH` to use an already-installed Chromium. `FIXIT_URL` defa
 - The API does not expose a human-readable ticket reference. The UI derives `FX-` plus the first eight UUID characters as a stable display key; the UUID remains the authoritative identifier.
 - Ticket detail and timeline requests are independently authorized. A resource that Tickets does not expose is rendered as 404 rather than leaking whether it exists.
 - A 503/502/504 after a mutation does not imply rollback. The UI never retries a mutation automatically.
-- Admin user provisioning, notifications and any remaining non-MVP contract flows are outside this UI–Tickets gate.
+- Admin user provisioning, real-time notifications, editing and reassignment are verified in the local integration branch. Remaining contract flows and formal team acceptance are separate checks.
 - No cloud deployment, AWS resource creation, Atlas connection or Fargate work is performed by this package.
 - `npm run e2e` refreshes the synthetic desktop/mobile captures under `.impeccable/review/`; those images are review artifacts, not production data.
