@@ -31,7 +31,9 @@ def inventory(profile):
         require(c["Config"]["Labels"].get("fixit.local-profile") == profile,
                 f"Unexpected container profile: {part}")
         require(set(c["NetworkSettings"]["Networks"]) == {network}, f"Unexpected network: {part}")
-        require(c["State"]["Status"] == "exited" and c["State"]["ExitCode"] == 0,
+        state = c["State"]
+        require(state["Status"] in ("exited", "stopped") and state["ExitCode"] == 0
+                and not any(state.get(flag) for flag in ("Running", "Paused", "OOMKilled")),
                 f"Stop {part} cleanly before backup; this command never stops containers")
         for m in c["Mounts"]:
             if m["Type"] == "bind":
