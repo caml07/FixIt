@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readdirSync, existsSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { createDatabase, cleanup } from "./fixtures/postgres17.mjs";
@@ -21,7 +22,13 @@ test("migrations and isolated runtime permissions", { timeout: 120000 }, async (
     owner = new pg.Client({ connectionString: fixture.ownerUrl });
     await owner.connect();
     const history = await owner.query('SELECT migration_name FROM public._prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name');
-    assert.deepEqual(history.rows.map((row) => row.migration_name), ["20261115000100_initial", "20261126000100_ticket_intake_and_evidence"]);
+    const migrations = new URL("../../../docs/database/migrations/", import.meta.url);
+    const expected = readdirSync(migrations, { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && existsSync(new URL(`${entry.name}/migration.sql`, migrations)))
+      .map(entry => entry.name).sort();
+    assert.ok(expected.includes("20261115000100_initial"));
+    assert.ok(expected.includes("20261126000100_ticket_intake_and_evidence"));
+    assert.deepEqual(history.rows.map((row) => row.migration_name), expected);
     await owner.query("GRANT USAGE ON SCHEMA tickets TO tickets_runtime");
     await owner.query("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA tickets TO tickets_runtime");
     const reporter = await owner.query("INSERT INTO auth.users (email, display_name, role, account_status, password_hash) VALUES ('reporter@example.test', 'Synthetic', 'REPORTER', 'ACTIVE', 'synthetic') RETURNING id");

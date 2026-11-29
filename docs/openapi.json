@@ -3,7 +3,7 @@
   "info": {
     "title": "FixIt API — Contract-First",
     "version": "0.6.0",
-    "description": "Contrato 0.5.0: respuesta 422 para paginacion invalida del timeline aprobada por el propietario; revision tecnica del equipo y G1 pendientes. Contrato 0.4.0 de readiness y resultados inciertos aprobado anteriormente. Sin cambio de Prisma, SQL ni Socket.IO. El proxy solo publica /api/v1 y /health; /internal/v1 es exclusivo de la red interna."
+    "description": "Propuesta 0.6.0 en local-integration: confirmacion obligatoria de password en activacion, cambio personal para cuentas ACTIVE y auditoria PASSWORD_CHANGED mediante migracion aditiva. Pendiente revision tecnica de Rina y equipo. Conserva contratos de Tickets, Chat e interfaces internas de 0.5.0. El proxy solo publica /api/v1 y /health; /internal/v1 es exclusivo de la red interna."
   },
   "servers": [
     {

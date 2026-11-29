@@ -5,8 +5,10 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 INITIAL_SQL="$ROOT/docs/database/migrations/20261115000100_initial/migration.sql"
 DELTA_SQL="$ROOT/docs/database/migrations/20261126000100_ticket_intake_and_evidence/migration.sql"
+PASSWORD_SQL="$ROOT/docs/database/migrations/20261129000100_personal_password_change/migration.sql"
 test -f "$INITIAL_SQL" || { echo "Missing migration: $INITIAL_SQL" >&2; exit 1; }
 test -f "$DELTA_SQL" || { echo "Missing migration: $DELTA_SQL" >&2; exit 1; }
+test -f "$PASSWORD_SQL" || { echo "Missing migration: $PASSWORD_SQL" >&2; exit 1; }
 
 if [ -n "${CONTAINER_ENGINE:-}" ]; then
   ENGINE="$CONTAINER_ENGINE"
@@ -30,7 +32,7 @@ trap cleanup EXIT HUP INT TERM
   postgres:17-alpine >/dev/null
 
 tries=0
-until "$ENGINE" exec "$NAME" pg_isready -U postgres >/dev/null 2>&1; do
+until "$ENGINE" exec "$NAME" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do
   tries=$((tries + 1))
   if [ "$tries" -gt 40 ]; then
     echo "PostgreSQL failed readiness" >&2
@@ -52,6 +54,15 @@ legacy_progress_id=$(read_query "INSERT INTO tickets.support_tickets (reporter_i
 assigned_ticket_id=$(read_query "INSERT INTO tickets.support_tickets (reporter_id, assignee_id, category_code, title, description, status) VALUES ('$reporter_id', '$agent_id', 'NETWORK', 'Assigned ticket', 'Synthetic description', 'ASSIGNED') RETURNING id")
 
 "$ENGINE" exec -i "$NAME" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres < "$DELTA_SQL"
+
+# Verify the audit migration preserves existing records and rejects unknown actions.
+read_query "INSERT INTO auth.account_audit (subject_user_id, actor_user_id, action) VALUES ('$reporter_id', '$reporter_id', 'PASSWORD_ACTIVATED')" >/dev/null
+"$ENGINE" exec -i "$NAME" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres < "$PASSWORD_SQL"
+read_query "INSERT INTO auth.account_audit (subject_user_id, actor_user_id, action) VALUES ('$reporter_id', '$reporter_id', 'PASSWORD_CHANGED')" >/dev/null
+[ "$(read_query "SELECT count(*) FROM auth.account_audit WHERE subject_user_id='$reporter_id'")" = 2 ]
+if read_query "INSERT INTO auth.account_audit (subject_user_id, action) VALUES ('$reporter_id', 'INVALID_ACTION')" >/dev/null 2>&1; then
+  echo "Unknown audit action unexpectedly accepted" >&2; exit 1
+fi
 
 tables=$(read_query "SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('auth','tickets') AND table_type='BASE TABLE'")
 fks=$(read_query "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname IN ('auth','tickets') AND c.contype='f'")
@@ -92,4 +103,4 @@ fi
 "$ENGINE" exec "$NAME" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres -c "UPDATE tickets.support_tickets SET effective_priority='P3_NORMAL', version=version+1 WHERE id='$assigned_ticket_id'; UPDATE tickets.support_tickets SET version=version+1 WHERE id='$open_ticket_id'" >/dev/null
 "$ENGINE" exec "$NAME" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres -c "INSERT INTO tickets.ticket_timeline (ticket_id, ticket_version, actor_user_id, event_type, from_priority, to_priority, reason) VALUES ('$assigned_ticket_id', 3, '$agent_id', 'PRIORITY_UPDATED', 'P2_HIGH', 'P3_NORMAL', 'Re-evaluated after triage'), ('$open_ticket_id', 2, '$reporter_id', 'ATTACHMENT_ADDED', NULL, NULL, NULL)" >/dev/null
 
-echo "PASS: baseline + additive migration, backfill, priority checks and attachment constraints on disposable PostgreSQL 17; not RDS."
+echo "PASS: baseline + additive migrations, audit actions, backfill, priority checks and attachment constraints on disposable PostgreSQL 17; not RDS."
