@@ -2236,6 +2236,27 @@ a.ticket-title-link:hover .ticket-subject {
   font-size: 9px;
   font-weight: 750;
 }
+.account-status.account-pending_password_change {
+  color: #856327;
+}
+.account-status.account-pending_password_change i {
+  background: #ba913e;
+}
+.account-status.account-disabled {
+  color: #8d5149;
+}
+.account-status.account-disabled i {
+  background: #a85e55;
+}
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.account-actions .button {
+  font-size: 11px;
+  white-space: nowrap;
+}
 
 /* Feedback and loading */
 .toast {
