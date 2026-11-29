@@ -93,3 +93,81 @@ node infra/local/recovery-smoke.mjs
 El segundo script comprueba etiquetas y volúmenes del perfil recovery, conserva los volúmenes al recrear Tickets, PG, Mongo y NATS, compara ticket, timeline, historial y SHA-256 del adjunto, comprueba la sesión previa y el estado durable de JetStream y outbox. Luego ejecuta 300 lecturas durante 30 segundos con cinco usuarios sintéticos; no es saturación. Si falla la recreación, inspeccionar únicamente los contenedores/volúmenes de recovery. El gateway puede devolver 504 durante la caída: no se pretende uniformidad de errores ni disponibilidad ininterrumpida. Las cifras de recuperación se miden desde la recreación hasta la primera operación exitosa, no incluyen todo el tiempo de parada. No demuestra restauración desde backups, pérdida de disco ni despliegue multiinstancia.
 
 Para detener conservando datos: `podman stop fixit-recovery-nginx fixit-recovery-chat fixit-recovery-tickets fixit-recovery-auth fixit-recovery-nats fixit-recovery-mongo fixit-recovery-postgres`. Para reanudar: iniciar esos mismos contenedores en orden inverso y esperar disponibilidad; no ejecutar start.sh de nuevo contra recursos existentes. Los certificados locales caducan en siete días.
+
+### Backup en frío y restore real (G2/G3)
+
+Prueba exclusivamente local con datos sintéticos. No ejecutar sobre el demo,
+AWS ni bases compartidas. Python 3.12+, Podman, Node 24 y los artefactos del
+stack original. El perfil recovery debe estar activo y sano; reanudarlo según
+el apartado anterior si está detenido. Crear una generación nueva de backup
+con un identificador distinto y una ruta de evidencia nueva. El smoke Chromium
+de recovery puede generar un ticket cerrado y eventos frescos si expiraron los
+anteriores (JetStream conserva eventos durante una hora).
+
+Desde la raíz, después de verificar etiquetas y salud del recovery:
+
+```sh
+export PATH="$PWD/.gate2-work/bin:$PATH"
+umask 077
+mkdir -p .gate2-work/backup-verification
+export FIXIT_LOCAL_PROFILE=recovery
+export FIXIT_LOCAL_STATE="$PWD/.gate2-work/recovery/runtime"
+node infra/local/browser-smoke.mjs
+NODE_EXTRA_CA_CERTS="$FIXIT_LOCAL_STATE/certs/ca.crt" \
+  node infra/local/backup-verify.mjs before .gate2-work/backup-verification/baseline.json
+python3 infra/local/backup-restore.py backup recovery-20261129-01
+python3 infra/local/backup-restore.py verify recovery-20261129-01
+python3 infra/local/backup-restore.py restore recovery-20261129-01
+```
+
+El ID y baseline anteriores son ejemplos de una primera ejecución; no
+sobrescribir los existentes. El script valida etiquetas, red, montajes y
+propietarios exclusivos de los volúmenes del recovery; detiene primero NGINX,
+Chat, Tickets y Auth y después NATS, MongoDB y PostgreSQL, exigiendo salida 0.
+Exporta cinco volúmenes (incluido el configdb anónimo de Mongo) y configuración
+runtime en seis TAR, más manifest con SHA-256, tamaños, imágenes y revisión Git.
+No contiene imágenes OCI ni el build de la web; deben permanecer disponibles
+localmente en la versión verificada. El certificado CA público se conserva,
+pero no su clave privada. La copia incluye credenciales y claves TLS de los
+servicios y datos de sesión sintéticos: directorios 0700, archivos 0600,
+ignorados por Git. No imprimir, adjuntar ni compartir el contenido.
+
+Restore verifica el manifest antes de crear recursos, importa en cinco volúmenes
+nuevos etiquetados `restore` y usa una red propia, imágenes locales por ID y el
+origin 10443. No usa el demo, no reseedea y no reutiliza volúmenes originales.
+Si existen recursos o el directorio restore, aborta en lugar de sobrescribirlos.
+Esperar salud de NGINX y ejecutar:
+
+```sh
+export FIXIT_LOCAL_PROFILE=restore
+export FIXIT_LOCAL_STATE="$PWD/.gate2-work/restore/runtime"
+curl --cacert "$FIXIT_LOCAL_STATE/certs/ca.crt" -fsS https://localhost:10443/health
+NODE_EXTRA_CA_CERTS="$FIXIT_LOCAL_STATE/certs/ca.crt" \
+  node infra/local/backup-verify.mjs after .gate2-work/backup-verification/baseline.json
+node infra/local/browser-smoke.mjs
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s infra/local -p test_backup_restore.py
+```
+
+Configurar FIXIT_CHROMIUM_PATH si no existe Chromium de Playwright. El baseline
+contiene una cookie temporal: mantener 0600 y fuera de Git. Las cookies del
+navegador no se aíslan por puerto; no abrir ambos perfiles en una misma sesión
+habitual del navegador. El smoke usa contextos nuevos. La prueba conserva
+una sesión previa exclusivamente para verificar integridad del recovery; en
+producción se requiere una política explícita de revocación/rotación tras restore.
+
+Para detener solo el restore, verificar que los siete contenedores tienen
+`fixit.local-profile=restore`, después:
+
+```sh
+podman stop fixit-restore-nginx fixit-restore-chat fixit-restore-tickets fixit-restore-auth fixit-restore-nats fixit-restore-mongo fixit-restore-postgres
+```
+
+Conservar los volúmenes y el backup. No reusar el ID ni eliminar los originales.
+Retención provisional: conservar manualmente las tres generaciones verificadas
+más recientes como mínimo (y cualquier generación necesaria para rollback);
+no se automatiza eliminación ni se aplicó borrado. Revisar capacidad de disco
+antes de cada generación y acordar retención/cifrado/copias fuera del host antes
+de producción. SHA-256 detecta daño accidental, no autentica un manifest que
+un atacante pueda reemplazar. Esta prueba no demuestra pérdida del host,
+cifrado en reposo, PITR, recuperación sin imágenes locales, RPO/RTO de producción
+ni seguridad de respaldos con datos reales.
