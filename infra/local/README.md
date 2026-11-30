@@ -209,3 +209,14 @@ privados en el archivo; nunca publicar. Retención manual y sin scheduler:
 ejecutar al finalizar una sesión con cambios. Cifrado/off-host y restore
 integral del formato nuevo pendientes; no confundir con el restore anterior.
 Resultados del 29 nov en [019](../../docs/019.Local-Verification.md).
+
+
+## Recuperación operativa de JetStream (propuesta C-06)
+
+Solo para operador autorizado; no ejecutar contra demo/Cloud sin ventana y backup. Usar consola PG del owner y diagnóstico seguro, no credenciales de runtime. No imprimir payload ni secretos.
+
+- Revisar logs de Tickets: "Outbox retry budget exhausted" y "Outbox events require operator recovery". Consultar ID, ticket_id, aggregate_version, attempts de tickets.outbox donde published_at IS NULL y attempts >= 20; contar filas y antigüedad. El umbral cuenta fallos persistidos, no intentos perdidos por desconexión DB. No se reinicia al reiniciar contenedor.
+- Resolver causa (broker/TLS/token/red o formato inválido). Para formato, contrastar ticket y timeline y reconstruir solo envelope contractual con los mismos eventId/aggregateVersion, en revisión coordinada; no corregir a ciegas, borrar ni marcar publicado. Si no hay evidencia suficiente, conservar fila y escalar a Valeria/integración. Un ID ya publicado no se debe reutilizar con contenido arbitrariamente distinto.
+- Tras reparar y confirmar que no está publicada, reactivar **una fila** mediante transacción del owner y condición id/version/attempts >= 20 AND published_at IS NULL; fijar attempts=0 y conservar ID. Verificar ACK y published_at no nulo, orden del agregado, siguientes filas y proyección autoritativa de Chat. Si no recupera, detener intervención y registrar causa. No reset masivo.
+- Chat: revisar log de TERM inválido y de "Chat ticket event delivery exhausted"; comparar durable/stream y versión autoritativa. Restaurar dependencia; esperar snapshot de 60 s o reiniciar solo Chat en ventana aprobada. Comprobar REST y permisos, no exigir replay de avisos. Para monitoreo de producción, añadir avisos JetStream MaxDeliver/TERM a logs centralizados; si proceso muere antes de observar última entrega, diagnóstico local no garantiza alerta. No borrar durable/stream como solución rutinaria.
+- Umbral 20 y procedimiento aprobados por Eduardo el 30 nov; confirmar con Rina y Valeria antes de adopción conjunta. No DLQ, automatismo de reparación ni servicio nuevo.

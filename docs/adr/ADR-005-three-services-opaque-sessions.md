@@ -1,85 +1,46 @@
 ---
 type: architecture-decision-record
 status: proposed
-reviewed_on: 2026-11-15
+reviewed_on: 2026-11-30
 decision_id: ADR-005
 ---
 
-# ADR-005 — Tres servicios, sesiones opacas y eventos durables (propuesto)
+# ADR-005 — Tres servicios, sesiones opacas y eventos durables
 
 ## Estado
 
-**PROPOSED / selected for design by the user, NOT accepted by the FixIt team.** El usuario confirmo el 11 nov que desea **Auth + Tickets + Chat como runtimes independientes** con una **base PostgreSQL compartida en esquemas `auth` y `tickets`**. Esto confirma una direccion de diseño, **no** la aceptación de todo ADR-005 ni el PASS de G1. No existe producto implementado ni despliegue; se dispone solo de evidencia historica del spike G2, no de un benchmark de la aplicacion final.
+**Propuesto al equipo; aprobado por Eduardo el 30 nov 2026.** Rina y Valeria respaldaron el concepto general según el reporte del usuario del 15 nov; su ratificación técnica individual sigue pendiente. [Registro de aprobaciones G1](../010.G1-Contracts.md#registro-de-ratificación-30-nov-2026) es la fuente de estado. No equivale a G1 PASS ni autorización Cloud.
 
-**Actualizacion 15 nov:** Valeria y Rina respaldaron el concepto general y la division en tres servicios, segun el usuario. Valeria considera adecuada la propuesta Cloud con la condicion de **vigilar los gastos**. Los contratos REST, autorizacion, persistencia, eventos y presupuesto siguen para revision tecnica; por eso el ADR permanece `proposed`. El usuario tambien eligio **Argon2id** para el hashing de contrasenas, en lugar de bcrypt.
+## Contexto y alternativas
 
-## Contexto
+FixIt es un piloto académico de soporte IT single-tenant. El 11 nov el usuario seleccionó tres runtimes y PostgreSQL compartido; el 15 nov eligió Argon2id en lugar de bcrypt.
 
-El producto IT Help Desk acordado necesita identidad, tickets con claim atomico y chat persistente. La alternativa historica de **Core API + Chat + NATS** se conserva en Git (antiguo ADR-004). Despues el usuario eligio **explorar Auth + Tickets + Chat**, NATS JetStream, bcrypt y sesiones opacas en vez de JWT.
-
-Queremos una separacion comprobable para Web Development II, eventos reales y un modelo de dominio explicable en Software Engineering II, sin agregar IA, hazards, WorkOrder, SLA ni microservicios de relleno.
-
-## Opciones
-
-| Opcion | Beneficio | Costo / riesgo |
+| Alternativa | Beneficio | Compromiso |
 | --- | --- | --- |
-| A. Monolito modular (ADR-001/003) | Operacion y transacciones mas simples | Menos fronteras de despliegue y ejercicio EDA |
-| B. Dos servicios Core + Chat (ADR-004) | Un evento durable y menos infraestructura | Auth y Tickets comparten runtime/ownership |
-| C. **Tres servicios Auth + Tickets + Chat (esta propuesta)** | Autoridad de identidad aislada; contratos entre contextos; Chat autonomo | Dos llamadas internas frecuentes, mas secrets, procesos, memoria y pruebas de fallo |
-| D. Mas servicios (intake, assignment, notification, etc.) | Limites mas granulares en teoria | Alcance y complejidad injustificados para MVP |
+| Monolito modular | Operación y transacciones simples | Menos fronteras de despliegue y ejercicio EDA |
+| Core + Chat | Menos runtimes | Identidad y Tickets comparten runtime |
+| **Auth + Tickets + Chat** | Autoridad de identidad separada, ownership y contratos explícitos | Más llamadas internas, secretos, procesos y pruebas |
+| Más servicios | Granularidad | Complejidad no justificada para MVP |
 
-## Direccion seleccionada para el diseno
+## Decisión ratificada por Eduardo
 
-1. Tres runtimes Express: Auth (Account/Session/Role), Tickets (SupportTicket/Assignment/Timeline/outbox), Chat (Message/Mongo/Socket.io); mismo reverse proxy HTTPS/WSS. **Una base PostgreSQL** para Auth y Tickets con esquemas `auth` y `tickets`, cuentas de BD y privilegios separados. Cada servicio accede solo a sus tablas de negocio mediante su propio rol; las FK referencian `auth.users` desde `tickets` sin convertirlas en una API interna ni permitir consultas arbitrarias cruzadas. Chat mantiene MongoDB.
-2. Auth emite sesion opaca de alta entropia en cookie segura y guarda solo hash del token en PG. Las contrasenas se almacenan con Argon2id y sal gestionada por la libreria; los parametros se calibran antes de implementar. No JWT de browser.
-3. Tickets y Chat validan identidad con Auth por introspeccion interna autenticada. Tickets es el **Policy Decision Point** para acceso al ticket; Chat siempre consulta a Tickets para joins, mensajes, historial y destinatarios. NATS no concede permisos.
-4. Tickets guarda mutacion de dominio, timeline y outbox en la misma transaccion PG. Publica eventos versionados en JetStream; Chat consume at-least-once de forma idempotente y reconcilia con Tickets cuando la secuencia no concuerda.
-5. BCs candidatos: Identity & Access (generic), IT Support Ticketing (core) y Ticket Conversation (supporting). No son equivalentes a dos core contexts academicos. Si la rubrica exige dos contextos **de negocio**, reconsiderar dentro de Tickets el corte Issue Intake / Support Resolution sin desplegar otro servicio por reflejo.
-6. Fail-closed al no poder validar sesion o autorizacion; Mongo caido bloquea ACK positivo; JetStream caido no bloquea el commit ya garantizado en PG.
+- Tres servicios Express independientes tras NGINX HTTPS/WSS; React consume el contrato REST público y Socket.IO. Una instancia por servicio en el piloto controlado (C-07).
+- Auth controla identidad, cuentas, Argon2id y sesiones opacas con hash de token en PostgreSQL; sin JWT del navegador. CSRF, Origin, revocación y scopes obligatorios.
+- Tickets es dueño de tickets, asignación, timeline, adjuntos y outbox; decide autorización de recursos. Chat consulta identidad y permisos vigentes mediante REST interno autenticado. Eventos, proyecciones y salas no otorgan permisos.
+- Una base PostgreSQL 17 para esquemas auth/tickets con FK y roles mínimos separados; Prisma en Auth, pg en Tickets. FK a auth.users no habilita consultas cruzadas. Sin borrado en cascada del historial de usuarios; desactivación. Chat conserva mensajes en MongoDB.
+- Ticket + timeline + outbox en transacción SQL; publicación versionada en JetStream al menos una vez, deduplicación finita, snapshot autoritativo y avisos best-effort. Mongo persiste antes de ACK positivo; fail-closed cuando no se puede validar permiso. Se acepta el presupuesto operativo C-06 de 20 fallos persistidos del publicador y MaxDeliver 10 local, con intervención explícita y sin borrado automático.
+- Contextos: Identity & Access (generic), IT Support Ticketing (core), Ticket Conversation (supporting). Si la rúbrica SE II exige dos contextos de negocio, revisar Issue Intake / Support Resolution dentro de Tickets sin agregar un runtime por defecto.
 
-Todos los endpoints, payloads, codigos, politicas de roles y ejemplos de eventos estan **solo propuestos** en [010.G1-Contracts](../010.G1-Contracts.md).
+## Consecuencias y límites
 
-### Decision complementaria de persistencia (seleccionada por usuario, 11 nov)
+Se obtiene integridad referencial y autoridad clara, a costa de migraciones coordinadas y dependencia síncrona. Esquemas no son bases aisladas; los LOGIN concretos deben tener roles exclusivos, sin grants directos ni ownership. La política propuesta y aprobada por Eduardo está en [runtime-roles.sql](../../ops/postgres/runtime-roles.sql) y [modelo](../database/README.md).
 
-Se descartan **como direccion inicial** dos bases PostgreSQL totalmente
-independientes para Auth y Tickets. En una misma database es posible definir
-`tickets.reporter_id` y `tickets.assignee_id` con FK a `auth.users(id)`,
-ademas de las FK propias de tickets/timeline. Los esquemas separan namespaces,
-**no** bases de datos ni mecanismos de aislamiento completos: se requieren
-roles SQL de minimo privilegio, `GRANT REFERENCES` acotado cuando aplique,
-`search_path` controlado y migraciones coordinadas. No usar `ON DELETE
-CASCADE` para borrar historiales al eliminar usuarios; preferir
-desactivacion y retencion definida.
+No hay transacción distribuida PG/Mongo/NATS, exactly-once ni linealizabilidad global; una operación autorizada en vuelo puede finalizar después de reasignar. Las nuevas operaciones se deniegan. Las escrituras de resultado incierto requieren reconciliación (C-08). El piloto usa límites en memoria y peer TCP sin confiar en cabeceras del cliente; reabrir C-07 al escalar o exponer públicamente.
 
-**Trade-off aceptado para el diseño:** se gana integridad referencial SQL y
-un modelo 3NF explicable; se sacrifica la independencia de migraciones y
-del despliegue de datos entre Auth/Tickets. El ownership de operaciones
-sigue gobernado por los contratos REST internos, no por el permiso de FK.
-Esto no altera la separacion Chat/Mongo ni NATS JetStream.
+**Evidencia:** aplicación implementada e integrada localmente, contratos versionados antes de controladores, migraciones PG17, pruebas reales de claim, revocación, idempotencia, outbox y E2E. [019](../019.Local-Verification.md) conserva resultados y límites. La carga previa de diez usuarios respalda el piloto local, no capacidad remota. Benchmark Argon2id definitivo, carreras residuales y operación de secretos permanecen sujetos a G2/G3.
 
-**Pendiente para ratificar ADR:** Valeria y Rina revisan límites, privilegios,
-DDL, migraciones y disponibilidad; G1 Contract-First exige
-`docs/openapi.json` y el modelo 3NF/FK/migraciones validados y
-commiteados **antes** de controladores de producto. Ninguno de esos
-artefactos está implementado aún.
+Cloud es un gate independiente: dirección Fargate sin EC2 seleccionada el 23 nov, sin runtime desplegado. Persistencia JetStream/adjuntos, red, costos y autorización pendientes. No ratificar infraestructura por aceptar este ADR. Si la arquitectura incumple capacidad o presupuesto, reconsiderar alternativas sin ampliar gasto silenciosamente.
 
-## Consecuencias y restricciones
+## Criterio para ACCEPTED
 
-- **Beneficio:** frontera de identidad clara, control de asignacion en un solo dueño, eventual consistency intencional en Chat, practicable en pruebas contractuales.
-- **Costo:** latencia de introspeccion/authz REST, 3 Node + PG + Mongo + NATS en la misma EC2 candidata y operacion de credenciales internas.
-- **Seguridad:** Argon2id con verificacion de contrasenas completas, rate limit, CSRF, Origin del upgrade WebSocket, scopes por servicio, logs redactados y revocacion/reasignacion son condiciones de entrada, no extras.
-- **Consistencia:** no existe transaccion SQL-Mongo-NATS; no prometer exactly-once ni ausencia absoluta de carreras permiso-vs-reasignacion sin protocolo demostrado.
-- **Historico:** monolito modular (ex ADR-001) y dos servicios (ex ADR-004) fueron alternativas propuestas, ahora retiradas de la documentacion activa para reducir duplicidad. Su contenido sigue recuperable en Git. **ADR-005 aun requiere ratificacion del equipo**.
-- **Cloud:** una unica EC2/t3.medium permanece hipotesis; la propuesta de dos VPC/dos VM del PDF compartido por Valeria se evalua contra la rubrica, no se adopta automaticamente.
-- **Equipo:** hay conformidad comunicada con el concepto y la division en tres servicios; no ratificacion detallada de este ADR. Software Engineering II queda pendiente de validacion docente.
-
-## Evidencia requerida para ACCEPTED / gate G1
-
-- Revisión del equipo a contratos y mapa de contexto; G0 no introduce un requisito academico contradictorio.
-- Aprobación explicita de ownership, REST interno, RBAC, eventos v1, amenazas y degradacion.
-- Plan verificable para test de claim concurrente, idempotencia, reasignacion y expiracion.
-- Si G2 demuestra que no cabe en el presupuesto de RAM o costo, volver a opcion B o A; no aumentar AWS silenciosamente.
-
-## Fuentes
-
-[CONTEXT actual](../../CONTEXT.md), [002.Requirements](../002.Requirements.md), [006.Decisions](../006.Decisions.md), [010.G1-Contracts](../010.G1-Contracts.md), [PDF adicional de Cloud/SE II](../references/FixIt_Adapting_Cloud_and_Software_Engineering_II_2026-11-10.pdf), [NATS](https://docs.nats.io/concepts/jetstream), [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+Aprobación explícita de Rina, Valeria y Eduardo sobre esta arquitectura, ownership, REST, datos/grants, RBAC, eventos y límites. G1 PASS exige además sincronización y matriz conjunta del corte acordado. Validación docente SE II se conserva como pendiente de G0. [Tablero](../011.Gates.md), [requisitos](../002.Requirements.md), [contrato](../010.G1-Contracts.md), [historial anterior](https://github.com/caml07/FixIt/blob/aac117b/docs/adr/ADR-005-three-services-opaque-sessions.md).
