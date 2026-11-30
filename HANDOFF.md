@@ -14,14 +14,14 @@ Worktree Magia: /home/caml/.codex/worktrees/aefb/FixIt, rama local-integration. 
 | Restore | localhost:10443 | fixit-restore / fixit-restore-net | 5 nombrados, restore E2E PASS |
 | Verification | localhost:11443 | fixit-verification / fixit-verification-net | 5 nombrados, carga/seguridad PASS |
 
-Todos detenidos al cierre verificado. No rm -v, prune, reset, reseed ni iniciar rollback junto al demo. No revertir sin reconciliar escrituras posteriores. Certificados locales duran 7 días; revisar vigencia. Runtime privado en .gate2-work/demo-migrated/runtime para demo, local-stack/runtime para rollback, recovery/runtime, restore/runtime, verification/runtime para los otros. accounts.json 0600; no copiar valores ni modificar cuentas nominales. Admin, Rina/Valeria (agentes), Eduardo (reporter); fixtures separadas. Backups privados: ver [019](docs/019.Local-Verification.md) y [runbook](infra/local/README.md).
+Todos detenidos al cierre verificado. Perfil sintético adicional finalcheck 12443, copia local .gate2-work/finalcheck-4qvfZJ, prefijo fixit-finalcheck y cinco volúmenes: Chromium PASS con candidato del 30 nov; detenido con salida 0, no ejecutar otra vez start.sh sobre ese estado. No rm -v, prune, reset, reseed ni iniciar rollback junto al demo. No revertir sin reconciliar escrituras posteriores. Certificados locales duran 7 días; revisar vigencia. Runtime privado en .gate2-work/demo-migrated/runtime para demo, local-stack/runtime para rollback, recovery/runtime, restore/runtime, verification/runtime para los otros. accounts.json 0600; no copiar valores ni modificar cuentas nominales. Admin, Rina/Valeria (agentes), Eduardo (reporter); fixtures separadas. Backups privados: ver [019](docs/019.Local-Verification.md) y [runbook](infra/local/README.md).
 
 ## Retomar
 
 1. Consolidación documental basada en Valeria 4d2a6c3 y Rina 5f41046; revisar [C-01–C-08](docs/010.G1-Contracts.md#04-decisiones-a-ratificar-y-trazabilidad).
-2. Resolver C-06 fallos permanentes/agotamiento JetStream; después grants SQL y ratificación ADR-005; revisar fix de historial a32a4d8 (sin merge).
+2. Candidato local 30 nov: C-06 presupuesto persistente/diagnósticos/recuperación, grants mínimos y alternativa progresiva al fix a32a4d8 verificados en suites y E2E Chromium de finalcheck; Auth recovery adicional PASS. Ver 019. Publicado el candidato mediante commits 3435dd1, 412a9ce y 0aef146; Eduardo aprobó ADR-005, C-01–C-08 y grants en 57973b3. Recabar aceptación de Rina y Valeria; no afirmar adopción de ramas ni aplicar a demo.
 3. Sincronizar contrato 0.6.0 y ejecutar matriz conjunta, cerrar skips/UX, G1/G3 y preparar defensa. Restore integral de nuevas generaciones pendiente.
-4. Cloud preflight offline listo; broker, adjuntos, secretos, red y costos pendientes; no AWS ni despliegues sin permiso.
+4. Cloud explícitamente diferido por usuario el 30 nov; preflight offline listo; broker, adjuntos, secretos, red y costos pendientes; no AWS ni despliegues sin permiso.
 
 CamRoute, contract-first, TDD y scanner no-commit-secrets antes de commits autorizados. Mantener dev documental, main intacta y no tocar ramas del equipo sin autorización. [CI](docs/016.CI-Team-Workflow.md).
 
