@@ -206,6 +206,39 @@ test("transactional outbox delivery against disposable PostgreSQL 17 and JetStre
     await expectConsumed(event);
   });
 
+  await t.test("exhaustion holds only the affected ticket until operator recovery", async (ct) => {
+    const id = await ticket();
+    const invalid = await seed(id);
+    const later = await seed(id, 2, "claimed", { assigneeId: agent });
+    // Simulate nineteen earlier failed attempts with a malformed payload.
+    await owner.query("UPDATE tickets.outbox SET attempts = 19, payload = '{}'::jsonb WHERE id = $1", [invalid.eventId]);
+    const independent = await seed(await ticket());
+    const warnings = [];
+    const log = ct.mock.method(console, "error", (...args) => warnings.push(args));
+    const worker = start(ct);
+    await eventually(async () => (await state(invalid)).attempts === 20, "Retry budget not exhausted");
+    await expectConsumed(independent);
+    await eventually(async () => (await state(independent)).published_at, "Unrelated ticket did not advance");
+    await delay(6500);
+    assert.equal((await state(invalid)).attempts, 20);
+    assert.equal((await state(invalid)).published_at, null);
+    assert.equal((await state(later)).published_at, null);
+    assert.ok(warnings.some(([message, fields]) => message === "Outbox retry budget exhausted" && fields.eventId === invalid.eventId));
+    await worker.stop();
+    // Restart must not silently reset the persisted budget.
+    const restarted = start(ct);
+    await delay(600);
+    assert.equal((await state(invalid)).attempts, 20);
+    // The migration owner repairs the payload and intentionally resets the budget.
+    await owner.query("UPDATE tickets.outbox SET attempts = 0, payload = $2 WHERE id = $1 AND published_at IS NULL AND attempts = 20", [invalid.eventId, JSON.stringify(invalid)]);
+    for (const event of [invalid, later]) {
+      await expectConsumed(event);
+      await eventually(async () => (await state(event)).published_at, "Repaired ticket did not recover");
+    }
+    await restarted.stop();
+    log.mock.restore();
+  });
+
   await t.test("workers skip locked rows and shutdown finishes the current acknowledgement", async (ct) => {
     const id = await ticket();
     const original = await seed(id);

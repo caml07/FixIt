@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  AckPolicy,
   jetstream,
   jetstreamManager,
   RetentionPolicy,
@@ -284,6 +285,86 @@ test("durable JetStream projection deduplicates, reconciles gaps and only notifi
     type: "ticket.status-changed.v1",
     payload: { ticketId, from: "RESOLVED", to: "CLOSED" },
   };
-  await acknowledged(await publish(live));
+  const liveSeq = await publish(live);
+  await acknowledged(liveSeq);
   assert.deepEqual(emitted, [live]);
+
+  // Use a real durable with a smaller retry budget to exercise exhaustion.
+  await worker.close();
+  await manager.consumers.delete(stream, durable);
+  await manager.consumers.add(stream, {
+    durable_name: durable,
+    filter_subject: "fixit.ticket.*.v1",
+    ack_policy: AckPolicy.Explicit,
+    max_deliver: 2,
+    max_ack_pending: 1,
+  });
+  const alerts: unknown[][] = [];
+  t.mock.method(console, "error", (...args: unknown[]) => alerts.push(args));
+  const recoveryNotices: TicketEvent[] = [];
+  const recoveryWorker = startTicketEvents(
+    broker,
+    permissions({ ...options, timeoutMs: 3000 }),
+    projectionStore(fresh.db),
+    async (event) => {
+      recoveryNotices.push(event);
+    },
+  );
+  t.after(() => recoveryWorker.close());
+  await acknowledged(retainedSeq);
+  await acknowledged(liveSeq);
+  fixtures.state.ticketsDown = true;
+  fixtures.state.version = 9;
+  const exhausted: TicketEvent = {
+    ...base(9),
+    type: "ticket.status-changed.v1",
+    payload: { ticketId, from: "RESOLVED", to: "CLOSED" },
+  };
+  const exhaustedSequence = await publish(exhausted);
+  await eventually(
+    async () =>
+      alerts.some(
+        ([message, fields]) =>
+          message === "Chat ticket event delivery exhausted" &&
+          typeof fields === "object" &&
+          fields !== null &&
+          "sequence" in fields &&
+          fields.sequence === exhaustedSequence,
+      )
+        ? true
+        : undefined,
+    "Exhausted delivery did not emit an operator diagnostic",
+  );
+  assert.equal(recoveryNotices.length, 0);
+  fixtures.state.ticketsDown = false;
+  await recoveryWorker.close();
+  const finalWorker = startTicketEvents(
+    broker,
+    permissions({ ...options, timeoutMs: 3000 }),
+    projectionStore(fresh.db),
+    async (event) => {
+      recoveryNotices.push(event);
+    },
+  );
+  t.after(() => finalWorker.close());
+  await eventually(
+    async () =>
+      (
+        await fresh.db
+          ?.collection<{ _id: string; version: number }>("ticket_projections")
+          .findOne({ _id: ticketId })
+      )?.version === 9
+        ? true
+        : undefined,
+    "Snapshot did not recover state after exhausted delivery",
+  );
+  assert.equal(recoveryNotices.length, 0);
+  fixtures.state.version = 10;
+  const subsequent: TicketEvent = {
+    ...base(10),
+    type: "ticket.status-changed.v1",
+    payload: { ticketId, from: "RESOLVED", to: "CLOSED" },
+  };
+  await acknowledged(await publish(subsequent));
+  assert.deepEqual(recoveryNotices, [subsequent]);
 });

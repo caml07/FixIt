@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
   AckPolicy,
+  type ConsumerInfo,
   DeliverPolicy,
   JetStreamApiCodes,
   JetStreamApiError,
@@ -94,15 +95,16 @@ export function startTicketEvents(
         if (!replay || replay.created !== info.created)
           replay = { created: info.created, through: info.state.last_seq };
         const replayThrough = replay.through;
+        let consumerInfo: ConsumerInfo;
         try {
-          await manager.consumers.info(stream, durable);
+          consumerInfo = await manager.consumers.info(stream, durable);
         } catch (error) {
           if (
             !(error instanceof JetStreamApiError) ||
             error.code !== JetStreamApiCodes.ConsumerNotFound
           )
             throw error;
-          await manager.consumers.add(stream, {
+          consumerInfo = await manager.consumers.add(stream, {
             durable_name: durable,
             filter_subject: subject,
             deliver_policy: DeliverPolicy.All,
@@ -111,6 +113,11 @@ export function startTicketEvents(
             max_deliver: 10,
             max_ack_pending: 1,
           });
+        }
+        const maxDeliver = consumerInfo.config.max_deliver;
+        if (!maxDeliver || maxDeliver < 1) {
+          console.error("Chat durable requires a finite delivery budget");
+          throw new Error("Invalid durable retry policy");
         }
         const consumer = await jetstream(connection).consumers.get(
           stream,
@@ -154,10 +161,20 @@ export function startTicketEvents(
             if (!(await message.ackAck()))
               throw new Error("JetStream ACK not confirmed");
           } catch {
-            console.warn("Chat ticket event pending reconciliation", {
-              sequence: message.seq,
-              delivery: message.info.deliveryCount,
-            });
+            const delivery = message.info.deliveryCount;
+            if (delivery >= maxDeliver) {
+              console.error("Chat ticket event delivery exhausted", {
+                sequence: message.seq,
+                eventId: event.eventId,
+                delivery,
+              });
+            } else {
+              console.warn("Chat ticket event pending reconciliation", {
+                sequence: message.seq,
+                delivery,
+              });
+            }
+            // Never ACK failed processing; JetStream stops at MaxDeliver.
             message.nak(2000);
           }
         }
