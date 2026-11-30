@@ -74,7 +74,8 @@ export function useChatRoom({
   const loadHistory = useCallback(async () => {
     const history: ChatMessage[] = [];
     let cursor: string | null = null;
-    for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
+    const seenCursors = new Set<string>();
+    while (true) {
       const query = new URLSearchParams({ limit: "50" });
       if (cursor) query.set("cursor", cursor);
       const data = await apiRequest<{
@@ -87,12 +88,15 @@ export function useChatRoom({
         mergeMessages(history);
         return;
       }
+      if (seenCursors.has(cursor)) {
+        throw new ApiError({
+          status: 503,
+          code: "PAGINATION_ERROR",
+          message: "The conversation history could not be recovered.",
+        });
+      }
+      seenCursors.add(cursor);
     }
-    throw new ApiError({
-      status: 422,
-      code: "PAGINATION_LIMIT",
-      message: "The conversation history is too large to load in one pass.",
-    });
   }, [mergeMessages, ticketId]);
 
   useEffect(() => {

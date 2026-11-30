@@ -144,3 +144,60 @@ it("expires the local session when the Chat handshake reports UNAUTHORIZED", asy
   expect((result.current.error as ApiError).status).toBe(401);
   unmount();
 });
+
+it("recovers a conversation longer than one thousand messages", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation(async (input: string) => {
+      const cursor = new URL(input, "https://fixit.test").searchParams.get("cursor");
+      const page = cursor ? Number(cursor) : 0;
+      const items = Array.from({ length: 50 }, (_, i) => ({
+        id: `message-${page * 50 + i}`,
+        createdAt: new Date((page * 50 + i) * 1000).toISOString(),
+      }));
+      return new Response(
+        JSON.stringify({
+          data: { items, nextCursor: page < 20 ? String(page + 1) : null },
+        }),
+        { status: 200 },
+      );
+    }),
+  );
+  socket.timeout.mockImplementation(() => ({
+    emitWithAck: async () => ({ ok: true }),
+  }));
+  const { useChatRoom } = await import("../hooks/useChatRoom");
+  const { result, unmount } = renderHook(() =>
+    useChatRoom({ ticketId: "ticket", enabled: true, canSend: true }),
+  );
+  await act(async () => {
+    socket.handlers.get("connect")?.();
+  });
+  await waitFor(() => expect(result.current.state).toBe("connected"));
+  expect(result.current.messages).toHaveLength(1050);
+  unmount();
+});
+
+it("stops recovery if the server repeats a pagination cursor", async () => {
+  const fetchHistory = vi.fn().mockImplementation(
+    async () =>
+      new Response(JSON.stringify({ data: { items: [], nextCursor: "same" } }), {
+        status: 200,
+      }),
+  );
+  vi.stubGlobal("fetch", fetchHistory);
+  socket.timeout.mockImplementation(() => ({
+    emitWithAck: async () => ({ ok: true }),
+  }));
+  const { useChatRoom } = await import("../hooks/useChatRoom");
+  const { result, unmount } = renderHook(() =>
+    useChatRoom({ ticketId: "ticket", enabled: true, canSend: true }),
+  );
+  await act(async () => {
+    socket.handlers.get("connect")?.();
+  });
+  await waitFor(() => expect(result.current.state).toBe("error"));
+  expect(fetchHistory).toHaveBeenCalledTimes(2);
+  expect(result.current.error).toMatchObject({ code: "PAGINATION_ERROR" });
+  unmount();
+});
