@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { createDatabase, cleanup } from "./fixtures/postgres17.mjs";
+import { createDatabase, cleanup, applyRuntimeRoles } from "./fixtures/postgres17.mjs";
 import { openTicketsDatabase } from "../dist/database.js";
 import { createApp } from "../dist/app.js";
 
@@ -24,9 +24,7 @@ test("intake and authorized reads enforce contracts against PostgreSQL", { timeo
     });
     owner = new pg.Client({ connectionString: fixture.ownerUrl });
     await owner.connect();
-    await owner.query("GRANT USAGE ON SCHEMA tickets TO tickets_runtime");
-    await owner.query("GRANT SELECT ON ALL TABLES IN SCHEMA tickets TO tickets_runtime");
-    await owner.query("GRANT INSERT, UPDATE ON ALL TABLES IN SCHEMA tickets TO tickets_runtime");
+    await applyRuntimeRoles(fixture);
     await owner.query("INSERT INTO auth.users (id, email, display_name, role, account_status, password_hash) VALUES ('550e8400-e29b-41d4-a716-446655440000', 'reporter@example.test', 'Synthetic', 'REPORTER', 'ACTIVE', 'synthetic')");
     await owner.query("INSERT INTO auth.users (id, email, display_name, role, account_status, password_hash) VALUES ('550e8400-e29b-41d4-a716-446655440002', 'other@example.test', 'Synthetic', 'REPORTER', 'ACTIVE', 'synthetic'), ('550e8400-e29b-41d4-a716-446655440003', 'agent@example.test', 'Synthetic', 'SUPPORT_AGENT', 'ACTIVE', 'synthetic'), ('550e8400-e29b-41d4-a716-446655440004', 'admin@example.test', 'Synthetic', 'ADMIN', 'ACTIVE', 'synthetic')");
     await owner.query("INSERT INTO auth.users (id, email, display_name, role, account_status, password_hash) VALUES ('550e8400-e29b-41d4-a716-446655440005', 'agent2@example.test', 'Synthetic', 'SUPPORT_AGENT', 'ACTIVE', 'synthetic')");
@@ -163,7 +161,7 @@ test("intake and authorized reads enforce contracts against PostgreSQL", { timeo
     assert.equal(assigned.data.items.length, 1);
     assert.equal(assigned.data.items[0].title, "Assigned");
     assert.equal((await fetch(ticketUrl + "/" + assigned.data.items[0].id, { headers: { cookie: "__Host-fixit_session=agent" } })).status, 200);
-    await owner.query("REVOKE INSERT ON tickets.outbox FROM tickets_runtime");
+    await owner.query("REVOKE INSERT ON tickets.outbox FROM fixit_tickets_runtime");
     const rolledBack = await fetch(ticketUrl, { method: "POST", headers, body: JSON.stringify(ticket) });
     assert.equal(rolledBack.status, 503);
     assert.equal((await owner.query("SELECT count(*)::int AS count FROM tickets.support_tickets")).rows[0].count, 3);
@@ -171,7 +169,7 @@ test("intake and authorized reads enforce contracts against PostgreSQL", { timeo
     assert.equal((await owner.query("SELECT count(*)::int AS count FROM tickets.outbox")).rows[0].count, 1);
     const invalid = await fetch(ticketUrl, { method: "POST", headers, body: JSON.stringify({ ...ticket, reporterId: "550e8400-e29b-41d4-a716-446655440002" }) });
     assert.equal(invalid.status, 422);
-    await owner.query("GRANT INSERT ON tickets.outbox TO tickets_runtime");
+    await owner.query("GRANT INSERT ON tickets.outbox TO fixit_tickets_runtime");
     const ticketPath = ticketUrl + "/" + createdBody.data.id;
     const mutate = (path, method, actor, payload, extra = {}) => fetch(path, {
       method, headers: { ...headers, cookie: "__Host-fixit_session=" + actor, ...extra },
@@ -263,13 +261,13 @@ test("intake and authorized reads enforce contracts against PostgreSQL", { timeo
     assert.equal((await mutate(ticketPath + "/status", "PATCH", "valid", { expectedVersion: 7, to: "OPEN" })).status, 409);
     const fresh = await owner.query("INSERT INTO tickets.support_tickets (reporter_id, category_code, title, description, reporter_urgency) VALUES ($1, 'NETWORK', 'Rollback', 'Synthetic', 'NORMAL') RETURNING id", [createdBody.data.reporterId]);
     const freshPath = ticketUrl + "/" + fresh.rows[0].id;
-    await owner.query("REVOKE INSERT ON tickets.outbox FROM tickets_runtime");
+    await owner.query("REVOKE INSERT ON tickets.outbox FROM fixit_tickets_runtime");
     assert.equal((await mutate(freshPath + "/claim", "POST", "agent")).status, 503);
     const unchanged = await owner.query("SELECT status, version, assignee_id FROM tickets.support_tickets WHERE id = $1", [fresh.rows[0].id]);
     assert.deepEqual(unchanged.rows[0], { status: "OPEN", version: 1, assignee_id: null });
     assert.equal((await owner.query("SELECT count(*)::int AS count FROM tickets.ticket_timeline WHERE ticket_id = $1", [fresh.rows[0].id])).rows[0].count, 0);
     assert.equal((await owner.query("SELECT count(*)::int AS count FROM tickets.outbox WHERE ticket_id = $1", [fresh.rows[0].id])).rows[0].count, 0);
-    await owner.query("GRANT INSERT ON tickets.outbox TO tickets_runtime");
+    await owner.query("GRANT INSERT ON tickets.outbox TO fixit_tickets_runtime");
     assert.equal((await mutate(freshPath + "/claim", "POST", "agent", undefined, { "x-csrf-token": "wrong" })).status, 403);
     assert.equal((await mutate(freshPath + "/status", "PATCH", "valid", { expectedVersion: 1, to: "CANCELLED" })).status, 200);
     assert.equal((await mutate(freshPath + "/claim", "POST", "agent")).status, 409);
@@ -315,13 +313,13 @@ test("intake and authorized reads enforce contracts against PostgreSQL", { timeo
     assert.equal((await mutate(adminPath + "/assignee", "PATCH", "admin", { assigneeId: "550e8400-e29b-41d4-a716-446655440005", expectedVersion: 3, reason: "Coverage" })).status, 409);
     assert.equal((await mutate(adminPath + "/assignee", "PATCH", "admin", { assigneeId: "not-a-uuid", expectedVersion: 4, reason: "Coverage" })).status, 422);
     assert.equal((await mutate(adminPath + "/assignee", "PATCH", "admin", { assigneeId: "550e8400-e29b-41d4-a716-446655440005", expectedVersion: 4, reason: "Coverage" }, { "x-csrf-token": "wrong" })).status, 403);
-    await owner.query("REVOKE INSERT ON tickets.outbox FROM tickets_runtime");
+    await owner.query("REVOKE INSERT ON tickets.outbox FROM fixit_tickets_runtime");
     assert.equal((await mutate(adminPath + "/assignee", "PATCH", "admin", { assigneeId: "550e8400-e29b-41d4-a716-446655440005", expectedVersion: 4, reason: "Coverage" })).status, 503);
     const afterFailure = await owner.query("SELECT assignee_id, status, version FROM tickets.support_tickets WHERE id = $1", [adminTicket.rows[0].id]);
     assert.deepEqual(afterFailure.rows[0], { assignee_id: "550e8400-e29b-41d4-a716-446655440003", status: "IN_PROGRESS", version: 4 });
     assert.equal((await owner.query("SELECT count(*)::int AS count FROM tickets.ticket_timeline WHERE ticket_id = $1 AND ticket_version = 5", [adminTicket.rows[0].id])).rows[0].count, 0);
     assert.equal((await owner.query("SELECT count(*)::int AS count FROM tickets.outbox WHERE ticket_id = $1 AND aggregate_version = 5", [adminTicket.rows[0].id])).rows[0].count, 0);
-    await owner.query("GRANT INSERT ON tickets.outbox TO tickets_runtime");
+    await owner.query("GRANT INSERT ON tickets.outbox TO fixit_tickets_runtime");
     await owner.query("BEGIN");
     await owner.query("SELECT id FROM tickets.support_tickets WHERE id = $1 FOR UPDATE", [adminTicket.rows[0].id]);
     const acquiredReassign = new Set();
@@ -404,11 +402,11 @@ test("intake and authorized reads enforce contracts against PostgreSQL", { timeo
     assert.equal(reassignmentOutbox.rows[0].payload.payload.previousAssigneeId, "550e8400-e29b-41d4-a716-446655440003");
     assert.equal(reassignmentOutbox.rows[0].payload.payload.assigneeId, "550e8400-e29b-41d4-a716-446655440005");
     const editRollback = await owner.query("INSERT INTO tickets.support_tickets (reporter_id, category_code, title, description, reporter_urgency) VALUES ($1, 'NETWORK', 'Before', 'Synthetic', 'NORMAL') RETURNING id", [createdBody.data.reporterId]);
-    await owner.query("REVOKE INSERT ON tickets.ticket_timeline FROM tickets_runtime");
+    await owner.query("REVOKE INSERT ON tickets.ticket_timeline FROM fixit_tickets_runtime");
     assert.equal((await mutate(ticketUrl + "/" + editRollback.rows[0].id, "PATCH", "valid", { expectedVersion: 1, title: "After" })).status, 503);
     const afterRollback = await owner.query("SELECT title, version FROM tickets.support_tickets WHERE id = $1", [editRollback.rows[0].id]);
     assert.deepEqual(afterRollback.rows[0], { title: "Before", version: 1 });
-    await owner.query("GRANT INSERT ON tickets.ticket_timeline TO tickets_runtime");
+    await owner.query("GRANT INSERT ON tickets.ticket_timeline TO fixit_tickets_runtime");
     await new Promise((resolve) => auth.close(resolve));
     auth = undefined;
     assert.equal((await fetch(url, { headers: { cookie: "__Host-fixit_session=valid" } })).status, 503);

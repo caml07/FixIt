@@ -59,7 +59,8 @@ test("Auth documents behavior during a database pause and recovers afterward", {
     const beforePause = await db.session.findUniqueOrThrow({ where: { id: adminSession.id } });
     docker("pause");
     paused = true;
-    const lateWrite = probe.query("UPDATE auth.users SET display_name = $1 WHERE id = $2", ["Completed after timeout", user.id]);
+    const probeTimestamp = new Date("2026-01-01T00:00:00Z");
+    const lateWrite = probe.query("UPDATE auth.users SET updated_at = $1 WHERE id = $2", [probeTimestamp, user.id]);
     await assert.rejects(lateWrite, /timeout/i);
     const started = performance.now();
     const checks = await Promise.all(Array.from({ length: 4 }, () => fetch(`${base}/internal/v1/auth/ready`, {
@@ -101,7 +102,7 @@ test("Auth documents behavior during a database pause and recovers afterward", {
     assert.ok(delayedLookupFinished, "delayed Admin session lookup did not complete after recovery");
     const changed = await db.user.findUniqueOrThrow({ where: { id: user.id } });
     assert.equal(changed.accountStatus, "ACTIVE", "expired request must not start account deactivation after recovery");
-    context.diagnostic(`Driver query_timeout experiment: write ${changed.displayName === "Completed after timeout" ? "completed after timeout" : "not observed after timeout"}.`);
+    context.diagnostic(`Driver query_timeout experiment: write ${changed.updatedAt.getTime() === probeTimestamp.getTime() ? "completed after timeout" : "not observed after timeout"}.`);
   } finally {
     if (paused) docker("unpause");
     if (server) await new Promise((resolve) => server.close(resolve));

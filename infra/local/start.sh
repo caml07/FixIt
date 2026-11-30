@@ -123,12 +123,7 @@ podman exec -i "$prefix-postgres" psql -Xq -v ON_ERROR_STOP=1 -U postgres <<SQL
 CREATE ROLE auth_local LOGIN PASSWORD '$pg_auth';
 GRANT fixit_auth_runtime TO auth_local;
 CREATE ROLE tickets_local LOGIN PASSWORD '$pg_tickets';
-GRANT USAGE ON SCHEMA tickets TO tickets_local;
-GRANT SELECT ON tickets.categories, tickets.ticket_attachments, tickets.ticket_timeline, tickets.outbox TO tickets_local;
-GRANT UPDATE (is_active) ON tickets.categories TO tickets_local;
-GRANT SELECT, INSERT, UPDATE ON tickets.support_tickets TO tickets_local;
-GRANT INSERT ON tickets.ticket_attachments, tickets.ticket_timeline, tickets.outbox TO tickets_local;
-GRANT UPDATE (attempts, published_at) ON tickets.outbox TO tickets_local;
+GRANT fixit_tickets_runtime TO tickets_local;
 SQL
 FIXIT_LOCAL_PROFILE="$profile" FIXIT_LOCAL_STATE="$state" node infra/local/seed.mjs | podman exec -i "$prefix-postgres" psql -Xq -v ON_ERROR_STOP=1 -U postgres
 test -s "$state/accounts.json"

@@ -39,7 +39,9 @@ BEGIN
      has_table_privilege('fixit_ci_auth', 'auth.future_privilege_test', 'SELECT') OR
      has_table_privilege('fixit_ci_auth', 'auth.future_privilege_test', 'UPDATE') OR
      has_table_privilege('fixit_ci_auth', 'tickets.support_tickets', 'SELECT') OR
-     NOT has_table_privilege('fixit_tickets_runtime', 'tickets.support_tickets', 'DELETE') THEN
+     has_table_privilege('fixit_tickets_runtime', 'tickets.support_tickets', 'DELETE')
+     OR has_column_privilege('fixit_ci_auth', 'auth.users', 'role', 'UPDATE')
+     OR has_table_privilege('fixit_ci_auth', 'auth.users', 'DELETE') THEN
     RAISE EXCEPTION 'Unexpected Auth runtime privileges';
   END IF;
 END

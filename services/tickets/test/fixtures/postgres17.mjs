@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import pg from "pg";
 
 const docker = process.env.CONTAINER_ENGINE || "docker";
 const name = `fixit-tickets-test-${randomUUID()}`;
@@ -62,4 +64,16 @@ export async function cleanup(dockerRun = run) {
   }
   containerId = undefined;
   started = false;
+}
+
+// Test the same role policy used by a fresh local integration, not a broader fixture.
+export async function applyRuntimeRoles(database) {
+  const admin = new pg.Client({ connectionString: database.adminUrl });
+  await admin.connect();
+  try {
+    await admin.query(readFileSync(new URL("../../../../ops/postgres/runtime-roles.sql", import.meta.url), "utf8"));
+    await admin.query("GRANT fixit_tickets_runtime TO tickets_runtime");
+  } finally {
+    await admin.end();
+  }
 }

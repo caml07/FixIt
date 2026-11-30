@@ -12,7 +12,7 @@ import pg from "pg";
 import { createApp } from "../dist/app.js";
 import { FileAttachmentStorage } from "../dist/attachment-storage.js";
 import { openTicketsDatabase } from "../dist/database.js";
-import { createDatabase, cleanup } from "./fixtures/postgres17.mjs";
+import { createDatabase, cleanup, applyRuntimeRoles } from "./fixtures/postgres17.mjs";
 
 const MiB = 1024 * 1024;
 
@@ -93,8 +93,7 @@ test("private attachments enforce access, quotas, concurrency and compensation i
   const owner = new pg.Client({ connectionString: fixture.ownerUrl });
   await owner.connect();
   teardown.push(() => owner.end());
-  await owner.query(`GRANT USAGE ON SCHEMA tickets TO tickets_runtime;
-    GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA tickets TO tickets_runtime`);
+  await applyRuntimeRoles(fixture);
   const pool = openTicketsDatabase(fixture.runtimeUrl);
   teardown.push(() => pool.end());
   const identities = new Map();
@@ -280,7 +279,7 @@ test("private attachments enforce access, quotas, concurrency and compensation i
   failedStorage = true;
   assert.equal((await upload(rollbackTicket, 1)).status, 503);
   failedStorage = false;
-  await owner.query("REVOKE INSERT ON tickets.ticket_timeline FROM tickets_runtime");
+  await owner.query("REVOKE INSERT ON tickets.ticket_timeline FROM fixit_tickets_runtime");
   assert.equal((await upload(rollbackTicket, 1)).status, 503);
   assert.deepEqual((await readdir(directory)).sort(), files);
   const rollback = await owner.query(`SELECT version, (SELECT count(*)::int FROM tickets.ticket_attachments WHERE ticket_id = $1) AS attachments,

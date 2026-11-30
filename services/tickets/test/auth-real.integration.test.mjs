@@ -10,7 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { crc32, deflateSync } from "node:zlib";
 import pg from "pg";
-import { createDatabase, cleanup } from "./fixtures/postgres17.mjs";
+import { createDatabase, cleanup, applyRuntimeRoles } from "./fixtures/postgres17.mjs";
 
 const authDir = process.env.FIXIT_PINNED_AUTH_DIR;
 const origin = "https://fixit.integration.invalid";
@@ -63,14 +63,8 @@ test("published Auth and Tickets processes enforce the 0.5.0 HTTP boundary", { s
   teardown.push(() => adminDb.end());
   const authPassword = randomBytes(24).toString("hex");
   await adminDb.query(`CREATE ROLE auth_runtime LOGIN PASSWORD '${authPassword}'`);
-  await migrationOwner.query(`GRANT USAGE ON SCHEMA auth TO auth_runtime;
-    GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA auth TO auth_runtime;
-    GRANT USAGE ON SCHEMA tickets TO tickets_runtime;
-    GRANT SELECT ON tickets.categories, tickets.ticket_attachments, tickets.ticket_timeline, tickets.outbox TO tickets_runtime;
-    GRANT UPDATE (is_active) ON tickets.categories TO tickets_runtime;
-    GRANT SELECT, INSERT, UPDATE ON tickets.support_tickets TO tickets_runtime;
-    GRANT INSERT ON tickets.ticket_attachments, tickets.ticket_timeline, tickets.outbox TO tickets_runtime;
-    GRANT UPDATE (attempts, published_at) ON tickets.outbox TO tickets_runtime`);
+  await applyRuntimeRoles(fixture);
+  await adminDb.query("GRANT fixit_auth_runtime TO auth_runtime");
   const authDb = new URL(fixture.runtimeUrl);
   authDb.username = "auth_runtime";
   authDb.password = authPassword;

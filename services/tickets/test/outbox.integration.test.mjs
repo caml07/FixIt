@@ -10,7 +10,7 @@ import { openOutboxDatabase } from "../dist/database.js";
 import { createJetStreamPublisher } from "../dist/jetstream-publisher.js";
 import { startOutboxWorker } from "../dist/outbox-worker.js";
 import { createJetStreamFixture } from "./fixtures/jetstream.mjs";
-import { createDatabase, cleanup } from "./fixtures/postgres17.mjs";
+import { createDatabase, cleanup, applyRuntimeRoles } from "./fixtures/postgres17.mjs";
 
 const stream = "FIXIT_TICKET_EVENTS";
 
@@ -60,8 +60,7 @@ test("transactional outbox delivery against disposable PostgreSQL 17 and JetStre
   const owner = new pg.Client({ connectionString: database.ownerUrl });
   await owner.connect();
   teardown.push(() => owner.end());
-  await owner.query(`GRANT USAGE ON SCHEMA tickets TO tickets_runtime;
-    GRANT SELECT, UPDATE (attempts, published_at) ON tickets.outbox TO tickets_runtime`);
+  await applyRuntimeRoles(database);
   const reporter = randomUUID();
   const agent = randomUUID();
   const nextAgent = randomUUID();

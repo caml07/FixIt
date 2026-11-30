@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readdirSync, existsSync } from "node:fs";
+import { readdirSync, existsSync, readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { createDatabase, cleanup } from "./fixtures/postgres17.mjs";
@@ -29,8 +29,16 @@ test("migrations and isolated runtime permissions", { timeout: 120000 }, async (
     assert.ok(expected.includes("20261115000100_initial"));
     assert.ok(expected.includes("20261126000100_ticket_intake_and_evidence"));
     assert.deepEqual(history.rows.map((row) => row.migration_name), expected);
-    await owner.query("GRANT USAGE ON SCHEMA tickets TO tickets_runtime");
-    await owner.query("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA tickets TO tickets_runtime");
+    admin = new pg.Client({ connectionString: fixture.adminUrl });
+    await admin.connect();
+    const grants = readFileSync(new URL("../../../ops/postgres/runtime-roles.sql", import.meta.url), "utf8");
+    await admin.query(grants);
+    await admin.query("GRANT fixit_tickets_runtime TO tickets_runtime");
+    // Previous broad grants, including a direct column grant, must converge.
+    await owner.query("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA tickets TO fixit_tickets_runtime");
+    await owner.query("GRANT UPDATE (payload) ON tickets.outbox TO fixit_tickets_runtime");
+    await admin.query(grants);
+    await admin.query(grants);
     const reporter = await owner.query("INSERT INTO auth.users (email, display_name, role, account_status, password_hash) VALUES ('reporter@example.test', 'Synthetic', 'REPORTER', 'ACTIVE', 'synthetic') RETURNING id");
     runtime = openTicketsDatabase(fixture.runtimeUrl);
     for (const table of ["categories", "support_tickets", "ticket_timeline", "outbox", "ticket_attachments"]) {
@@ -42,8 +50,29 @@ test("migrations and isolated runtime permissions", { timeout: 120000 }, async (
     for (const table of ["users", "sessions", "account_audit"]) {
       await assert.rejects(runtime.query(`SELECT * FROM auth.${table} LIMIT 1`), { code: "42501" });
     }
-    admin = new pg.Client({ connectionString: fixture.adminUrl });
-    await admin.connect();
+    // Real statements must fail even when they match no rows.
+    for (const sql of [
+      "DELETE FROM tickets.support_tickets WHERE false",
+      "UPDATE tickets.support_tickets SET reporter_id = reporter_id WHERE false",
+      "UPDATE tickets.ticket_timeline SET reason = 'forged' WHERE false",
+      "UPDATE tickets.ticket_attachments SET storage_key = 'forged' WHERE false",
+      "UPDATE tickets.outbox SET payload = '{}'::jsonb WHERE false",
+      "UPDATE tickets.categories SET label = 'forged' WHERE false",
+      "INSERT INTO tickets.categories (code,label) VALUES ('FORGED','Forged')",
+    ]) await assert.rejects(runtime.query(sql), { code: "42501" });
+    await runtime.query("SELECT code FROM tickets.categories WHERE code='NETWORK' FOR SHARE");
+    await runtime.query("UPDATE tickets.outbox SET attempts = attempts WHERE false");
+    await runtime.query("UPDATE tickets.support_tickets SET title = title WHERE false");
+    await owner.query("GRANT UPDATE (payload) ON tickets.outbox TO PUBLIC");
+    await assert.rejects(admin.query(grants), /(?:Auth|Tickets) runtime retains unexpected privileges on tickets.outbox.payload/);
+    await admin.query("ROLLBACK");
+    await owner.query("REVOKE UPDATE (payload) ON tickets.outbox FROM PUBLIC");
+    await admin.query("CREATE ROLE fixit_test_inherited NOLOGIN; GRANT fixit_test_inherited TO fixit_tickets_runtime");
+    await owner.query("GRANT UPDATE (payload) ON tickets.outbox TO fixit_test_inherited");
+    await assert.rejects(admin.query(grants), /Tickets runtime retains unexpected privileges on tickets.outbox.payload/);
+    await admin.query("ROLLBACK");
+    await admin.query("REVOKE fixit_test_inherited FROM fixit_tickets_runtime");
+    await admin.query(grants);
     const { rows: [{ pid }] } = await runtime.query("SELECT pg_backend_pid() AS pid");
     const removed = new Promise((resolve) => runtime.once("remove", resolve));
     assert.equal((await admin.query("SELECT pg_terminate_backend($1, 1000) AS stopped", [pid])).rows[0].stopped, true);
