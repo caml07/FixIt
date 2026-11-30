@@ -52,15 +52,42 @@ export function useChatRoom({
   const [error, setError] = useState<unknown | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const pendingMessage = useRef<{ body: string; id: string } | null>(null);
+  const history = useRef({
+    messages: new Map<string, ChatMessage>(),
+    anchor: null as string | null,
+    cursor: null as string | null,
+    seen: new Set<string>(),
+  });
+  const request = useRef<AbortController | null>(null);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
 
-  const mergeMessages = useCallback((incoming: ChatMessage[]) => {
-    setMessages((current) => {
-      const merged = new Map(current.map((message) => [message.id, message]));
-      for (const message of incoming) merged.set(message.id, message);
-      return [...merged.values()].sort((a, b) =>
-        a.createdAt.localeCompare(b.createdAt),
+  const mergeMessages = useCallback(
+    (incoming: ChatMessage[], discard?: Set<string>) => {
+      const current = history.current.messages;
+      for (const id of discard ?? []) current.delete(id);
+      for (const message of incoming) current.set(message.id, message);
+      setMessages(
+        [...current.values()].sort(
+          (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+        ),
       );
-    });
+    },
+    [],
+  );
+
+  const clearHistory = useCallback(() => {
+    request.current?.abort();
+    request.current = null;
+    history.current = {
+      messages: new Map(),
+      anchor: null,
+      cursor: null,
+      seen: new Set(),
+    };
+    setMessages([]);
+    setHasOlder(false);
+    setLoadingOlder(false);
   }, []);
 
   const reportError = useCallback(
@@ -71,42 +98,117 @@ export function useChatRoom({
     [onUnauthorized],
   );
 
-  const loadHistory = useCallback(async () => {
-    const history: ChatMessage[] = [];
-    let cursor: string | null = null;
-    for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
+  const fetchPage = useCallback(
+    async (cursor: string | null, seen: Set<string>, signal: AbortSignal) => {
       const query = new URLSearchParams({ limit: "50" });
       if (cursor) query.set("cursor", cursor);
       const data = await apiRequest<{
         items: ChatMessage[];
         nextCursor: string | null;
-      }>(`/api/v1/tickets/${ticketId}/messages?${query.toString()}`);
-      history.push(...data.items);
-      cursor = data.nextCursor;
-      if (!cursor) {
-        mergeMessages(history);
-        return;
+      }>(`/api/v1/tickets/${ticketId}/messages?${query.toString()}`, { signal });
+      const next = data.nextCursor ?? null;
+      if (next !== null && (typeof next !== "string" || !next || seen.has(next))) {
+        throw new ApiError({
+          status: 503,
+          code: "PAGINATION_ERROR",
+          message: "The conversation history could not be recovered.",
+        });
+      }
+      return { items: data.items, next };
+    },
+    [ticketId],
+  );
+
+  const loadHistory = useCallback(async () => {
+    request.current?.abort();
+    const operation = new AbortController();
+    request.current = operation;
+    setLoadingOlder(false);
+    const previous = history.current;
+    const baseline = new Set(previous.messages.keys());
+    const recovered: ChatMessage[] = [];
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    let anchor: string | null = null;
+    let overlap = false;
+    try {
+      // Initial load is one page; reconnect/send scans at most twenty pages
+      // to recover the interval since the last confirmed REST anchor.
+      for (let page = 0; page < 20; page++) {
+        const { items, next } = await fetchPage(cursor, seen, operation.signal);
+        if (operation.signal.aborted) return false;
+        if (page === 0) anchor = items.at(-1)?.id ?? null;
+        recovered.push(...items);
+        overlap =
+          previous.anchor !== null && items.some((item) => item.id === previous.anchor);
+        cursor = next;
+        if (next) seen.add(next);
+        if (!previous.anchor || overlap || !next) break;
+      }
+      if (operation.signal.aborted) return false;
+      // If the gap exceeds the bounded recovery window, present a contiguous
+      // recent history, not two disconnected ranges. Older pages remain accessible.
+      mergeMessages(recovered, previous.anchor && !overlap ? baseline : undefined);
+      history.current.anchor = anchor;
+      if (!overlap) {
+        history.current.cursor = cursor;
+        history.current.seen = seen;
+        setHasOlder(cursor !== null);
+      }
+      return true;
+    } catch (cause) {
+      if (operation.signal.aborted) return false;
+      throw cause;
+    } finally {
+      if (request.current === operation) request.current = null;
+    }
+  }, [fetchPage, mergeMessages]);
+
+  const loadOlder = useCallback(async () => {
+    const { cursor, seen } = history.current;
+    if (!cursor || request.current || !socketRef.current?.connected) return;
+    const operation = new AbortController();
+    request.current = operation;
+    setLoadingOlder(true);
+    try {
+      const { items, next } = await fetchPage(cursor, seen, operation.signal);
+      if (operation.signal.aborted) return;
+      mergeMessages(items);
+      history.current.cursor = next;
+      if (next) seen.add(next);
+      setHasOlder(next !== null);
+      setError(null);
+    } catch (cause) {
+      if (operation.signal.aborted) return;
+      if (cause instanceof ApiError && cause.code === "PAGINATION_ERROR") {
+        history.current.cursor = null;
+        setHasOlder(false);
+      }
+      if (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) {
+        clearHistory();
+        setState("error");
+      }
+      reportError(cause);
+    } finally {
+      if (request.current === operation) {
+        request.current = null;
+        setLoadingOlder(false);
       }
     }
-    throw new ApiError({
-      status: 422,
-      code: "PAGINATION_LIMIT",
-      message: "The conversation history is too large to load in one pass.",
-    });
-  }, [mergeMessages, ticketId]);
+  }, [clearHistory, fetchPage, mergeMessages, reportError]);
 
   useEffect(() => {
     pendingMessage.current = null;
+    clearHistory();
     if (!enabled) {
       setState("locked");
-      setMessages([]);
       setError(null);
       return;
     }
 
     let disposed = false;
+    let connectionEpoch = 0;
     setState("connecting");
-    setMessages([]);
     setError(null);
     const socket = io({
       path: "/socket.io",
@@ -120,17 +222,21 @@ export function useChatRoom({
 
     socket.on("connect", async () => {
       if (disposed) return;
+      const epoch = ++connectionEpoch;
       setState("connecting");
       setError(null);
       try {
         const ack = (await socket
           .timeout(5000)
           .emitWithAck("ticket:join", { ticketId })) as Ack;
+        if (disposed || epoch !== connectionEpoch) return;
         if (!ack.ok) throw chatApiError(ack.error);
-        await loadHistory();
-        if (!disposed) setState("connected");
+        const recovered = await loadHistory();
+        if (!disposed && epoch === connectionEpoch && recovered) setState("connected");
       } catch (cause) {
-        if (!disposed) {
+        if (!disposed && epoch === connectionEpoch) {
+          if (cause instanceof ApiError && [401, 403, 404].includes(cause.status))
+            clearHistory();
           setState("error");
           reportError(cause);
         }
@@ -142,6 +248,10 @@ export function useChatRoom({
     });
     socket.on("disconnect", () => {
       if (!disposed) {
+        connectionEpoch++;
+        request.current?.abort();
+        request.current = null;
+        setLoadingOlder(false);
         setState("offline");
         reportError(new TypeError("The live conversation connection was interrupted."));
       }
@@ -150,6 +260,11 @@ export function useChatRoom({
       if (!disposed) {
         setState("offline");
         const publicError = socketPublicError(cause);
+        if (
+          publicError &&
+          ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(publicError.code ?? "")
+        )
+          clearHistory();
         reportError(
           publicError
             ? chatApiError(publicError)
@@ -162,6 +277,9 @@ export function useChatRoom({
 
     return () => {
       disposed = true;
+      pendingMessage.current = null;
+      request.current?.abort();
+      request.current = null;
       if (socket.connected) {
         socket.emit("ticket:leave", { ticketId }, () => socket.disconnect());
       } else {
@@ -169,7 +287,7 @@ export function useChatRoom({
       }
       socketRef.current = null;
     };
-  }, [enabled, loadHistory, mergeMessages, reportError, ticketId]);
+  }, [clearHistory, enabled, loadHistory, mergeMessages, reportError, ticketId]);
 
   const send = useCallback(
     async (body: string) => {
@@ -187,21 +305,28 @@ export function useChatRoom({
       if (pendingMessage.current?.body !== body) {
         pendingMessage.current = { body, id: crypto.randomUUID() };
       }
+      const pending = pendingMessage.current;
       const ack = (await socket.timeout(5000).emitWithAck("chat:send", {
         ticketId,
-        clientMessageId: pendingMessage.current.id,
+        clientMessageId: pending.id,
         body,
       })) as Ack;
+      if (socketRef.current !== socket || pendingMessage.current !== pending)
+        throw new TypeError(
+          "The conversation changed before the message response arrived.",
+        );
       if (!ack.ok) {
         const cause = chatApiError(ack.error);
         reportError(cause);
         throw cause;
       }
       try {
-        await loadHistory();
-        pendingMessage.current = null;
+        if (!(await loadHistory()))
+          throw new TypeError("The message response could not be reconciled.");
+        if (pendingMessage.current === pending) pendingMessage.current = null;
       } catch (cause) {
-        reportError(cause);
+        if (socketRef.current === socket && pendingMessage.current === pending)
+          reportError(cause);
         throw cause;
       }
     },
@@ -217,5 +342,5 @@ export function useChatRoom({
     socket.connect();
   }, []);
 
-  return { messages, state, error, send, retry };
+  return { messages, state, error, send, retry, hasOlder, loadingOlder, loadOlder };
 }

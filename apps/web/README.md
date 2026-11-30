@@ -69,7 +69,7 @@ Set `FIXIT_CHROMIUM_PATH` to use an already-installed Chromium. `FIXIT_URL` defa
 
 ## Boundaries and evidence
 
-See [019](../../docs/019.Local-Verification.md) for versioned results. Rina’s history recovery fix a32a4d8 passed 65 tests in isolated review; not integrated. The current hook still has the original 20-page recovery cap.
+See [019](../../docs/019.Local-Verification.md) for versioned results. Rina’s a32a4d8 identified the 1,000-message failure and repeated cursor risk. The 30 Nov local candidate instead loads the newest 50 messages, supports one older page per explicit action, deduplicates by ID and stops repeated cursors. Reconnect/post-send reconciliation reads up to 20 pages until its previous REST anchor; a longer gap replaces stale ranges with a contiguous recent window and permits manual paging. Requests cancelled on room change/disconnect. This is not an unlimited history scan or a guarantee of delivery for ephemeral notices.
 
 - `feat/ui` contains the browser adapter and UI only. It does not import or modify the implementation of Auth, Tickets or Chat services.
 - `apps/web/src/lib/api.ts` is the shared envelope/error/CSRF boundary. `apps/web/src/lib/tickets.ts` maps Contract-First 0.5.0 into UI view models.
