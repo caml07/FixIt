@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-React web frontend, selected by the user. Vite is the documented bundler direction; no component library is selected. Keep the UI stack lean and avoid adding a component system without a demonstrated need.
+React web frontend built with Vite. Keep the UI stack lean.
 
 ## Users
 
@@ -50,7 +50,6 @@ FixIt is a ticket-first IT Help Desk. Conversation belongs to an incident instea
 - Ticket activity and system events remain auditable and are distinct from human chat messages.
 - In-app updates cover new tickets for Admin, assignment or reassignment, status changes, and new messages for authorized participants. Email, push, and a separate notification-history center are out of scope.
 - The current API supports ticket scope, status filtering, cursor pagination, and creation-time sorting. Full-text search and advanced category filters are not currently part of the contract.
-- Contract baseline 0.2.0, including ticket urgency, official priority, multi-file evidence, and the Chat protocol, was frozen by the user on 26 Nov for implementation. Redocly, Prisma validation, disposable PostgreSQL migration/deploy/diff checks pass. Technical review remains pending; baseline is recorded in dev. Chat and React are developed separately; G1 is not PASS.
 
 ## Brand Commitments
 
@@ -58,10 +57,10 @@ FixIt is a ticket-first IT Help Desk. Conversation belongs to an incident instea
 - Do not use a Keiser University logo or claim official university endorsement unless the team supplies and authorizes the relevant brand assets.
 - The selected visual direction is recorded in the FixIt UI surface brief. This product record does not define colors, typography, or components.
 
-## Evidence on Hand
+## Project references
 
-- Product scope, roles, ticket lifecycle, and requirements are documented in docs/001.Product.md and docs/002.Requirements.md.
-- API behavior and current contract gaps are documented in docs/010.G1-Contracts.md and docs/openapi.json.
+- [Product scope](docs/001.Product.md), [requirements](docs/002.Requirements.md), and [interface flows](docs/021.UI-Flows.md).
+- [Project status and evidence](docs/011.Gates.md), [G1 contracts](docs/010.G1-Contracts.md), and [OpenAPI](docs/openapi.json).
 - No production data, approved university brand assets, real testimonials, or verified service metrics are available. Use clearly synthetic examples in prototypes and demos.
 
 ## Product Principles

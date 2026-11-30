@@ -1,6 +1,6 @@
 # Chat local
 
-Implementacion del [contrato Chat](../../docs/010.G1-Contracts.md#7-contrato-socketio--chat) en la rama `feat/chat`. HTTP de historial y Socket.IO usan Mongo real. Auth/Tickets son simuladores con datos ficticios, sin acceso a sus tablas ni codigo de sus modulos.
+Implementación del [contrato Chat](../../docs/010.G1-Contracts.md#7-contrato-socketio--chat). La integración completa usa Auth/Tickets reales y NGINX: [runbook](../../infra/local/README.md). El entorno Compose de abajo es exclusivamente el preview aislado con simuladores y Mongo real; no ejecutarlo junto al demo 8443.
 
 ## Arranque en contenedores
 
@@ -73,9 +73,9 @@ uv tool run --from podman-compose==1.5.0 podman-compose -f compose.chat.yml down
 
 Con Docker: `docker compose -f compose.chat.yml down`. Ambos conservan volumenes y mensajes.
 
-## Pendiente de integracion
+## Integración y broker
 
-El entorno integrado en `infra/local/` verifica HTTPS/WSS con Auth, Tickets, Chat y React reales. Para habilitar el consumidor, proporcionar `CHAT_NATS_URL` (tls://), `CHAT_NATS_TOKEN` y la CA correspondiente a Node mediante `NODE_EXTRA_CA_CERTS`. Ambos parámetros NATS deben estar presentes o ausentes juntos; sin ellos Chat textual continúa funcionando, sin avisos de Tickets. El stream debe existir; Chat crea o recupera el durable `chat-ticket-projection-v1`, reconcilia el snapshot al arrancar y cada 60 s, y conserva una marca monotónica por ticket en Mongo. ACK posterior a persistencia; mensajes inválidos terminan con log seguro y los fallos transitorios tienen hasta diez entregas (reconciliación periódica de estado, sin historial de avisos). No se afirma entrega linealizable ni exactamente una vez, ni G1/G3/G4 PASS formal. Contadores en memoria, fixtures y CA local son para desarrollo. No se hicieron deploy ni cambios Cloud.
+El entorno integrado en `infra/local/` verifica HTTPS/WSS con Auth, Tickets, Chat y React reales. Para habilitar el consumidor, proporcionar `CHAT_NATS_URL` (tls://), `CHAT_NATS_TOKEN` y la CA correspondiente a Node mediante `NODE_EXTRA_CA_CERTS`. Ambos parámetros NATS deben estar presentes o ausentes juntos; sin ellos Chat textual continúa funcionando, sin avisos de Tickets. El stream debe existir; el replay retenido al arranque se silencia (2035f59), Chat crea o recupera el durable `chat-ticket-projection-v1`, reconcilia el snapshot al arrancar y cada 60 s, y conserva una marca monotónica por ticket en Mongo. ACK posterior a persistencia; mensajes inválidos terminan con log seguro y los fallos transitorios tienen hasta diez entregas (reconciliación periódica de estado, sin historial de avisos). La política operativa de fallos permanentes y agotamiento sigue pendiente (C-06). No se afirma entrega linealizable ni exactamente una vez, ni G1/G3/G4 PASS formal. Contadores en memoria, fixtures y CA local son para desarrollo. No se hicieron deploy ni cambios Cloud.
 
 ## Prueba local con Auth real
 
@@ -92,7 +92,7 @@ Tickets sigue siendo un simulador: esta prueba no valida autorizacion real de
 Tickets, HTTPS en navegador ni JetStream. No utiliza la base configurada por
 el usuario. Al terminar elimina los contenedores creados por la prueba.
 
-## Prueba local con Auth y Tickets reales (OpenAPI 0.5.0)
+## Prueba local con Auth y Tickets reales (corte histórico 0.5.0)
 
 Preparar tres checkouts independientes: Chat, Auth y Tickets. Usar Node 24
 y dependencias instaladas con `npm ci` en la raiz de Auth, en

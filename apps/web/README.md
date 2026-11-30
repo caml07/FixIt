@@ -1,6 +1,6 @@
 # FixIt web workspace
 
-React, TypeScript, Vite, React Router and Socket.IO client. The UI feature remains independently reviewable on `feat/ui`; it is not merged into `dev`. Service code remains owned by the Auth, Tickets and Chat feature branches. This package can run against synthetic preview fixtures or the real same-origin API without changing its components.
+React, TypeScript, Vite, React Router and Socket.IO client. The UI feature remains independently reviewable on `feat/ui`; the integrated application is on `local-integration`, not `dev`. Service code remains owned by the Auth, Tickets and Chat feature branches. This package can run against synthetic preview fixtures or the real same-origin API without changing its components.
 
 ## Runtime modes
 
@@ -30,7 +30,7 @@ FIXIT_CHAT_TARGET=https://localhost:8443
 FIXIT_PUBLIC_ORIGIN=https://localhost:8443
 ```
 
-The browser should use one origin (`https://localhost:8443`). NGINX routes `/api/v1/auth` to Auth, `/api/v1/tickets` and `/api/v1/categories` to Tickets, `/api/v1/chat` and `/socket.io` to Chat, and never exposes `/internal/v1`. `FIXIT_PUBLIC_ORIGIN` must match the origin configured in Auth and Tickets. Vite's proxy is for local development only; it is not the deployment reverse proxy.
+The browser should use one origin (`https://localhost:8443`). NGINX routes `/api/v1/auth` to Auth, `/api/v1/tickets` and `/api/v1/categories` to Tickets, `/api/v1/tickets/:id/messages` and `/socket.io` to Chat (history route before the general Tickets route), and never exposes `/internal/v1`. `FIXIT_PUBLIC_ORIGIN` must match the origin configured in Auth and Tickets. Vite's proxy is for local development only; it is not the deployment reverse proxy.
 
 The UI now:
 
@@ -40,7 +40,7 @@ The UI now:
 - Loads Chat history from the real messages endpoint with cursor pagination, joins the room only after assignment, and reconnects when an OPEN ticket becomes assigned. Socket.IO and HTTP Chat errors use the same recovery views; message retries retain the client idempotency key.
 - Sends a fresh session-bound CSRF token for every browser mutation. Ticket status and priority changes include `expectedVersion`; status uses the contract's `to` field.
 - Uploads evidence one file at a time with `expectedVersion`, and exposes authorized downloads. Upload UI follows the reporter/open-ticket rule and file limits.
-- Presents recovery views for 401, 403, 404, 409, 413, 415, 422, 429, 501, 502, 503 and 504. A lost/503 mutation response is treated as unconfirmed; the UI asks the user to inspect the ticket rather than retrying automatically.
+- Presents recovery views for 401, 403, 404, 409, 413, 415, 422, 429, 501, 502, 503 and 504. A lost/502/503/504 mutation response is treated as unconfirmed; the UI asks the user to inspect the ticket rather than retrying automatically.
 
 In real mode, `/users` uses the administrative Auth endpoints for listing, provisioning, password reset, disable and reactivate. Temporary credentials stay in component memory and the initial Admin is protected. The preview retains its synthetic sample-user workflow. Reporter-owned OPEN tickets can be edited; Admin can reassign ASSIGNED/IN_PROGRESS tickets to another active Support Agent with a reason. Both forms submit the version observed when opened and require review after a conflict. Backend authorization remains authoritative.
 
@@ -68,6 +68,8 @@ npm run e2e
 Set `FIXIT_CHROMIUM_PATH` to use an already-installed Chromium. `FIXIT_URL` defaults to `http://localhost:5173`. E2E creates synthetic tickets and messages only.
 
 ## Boundaries and evidence
+
+See [019](../../docs/019.Local-Verification.md) for versioned results. Rina’s history recovery fix a32a4d8 passed 65 tests in isolated review; not integrated. The current hook still has the original 20-page recovery cap.
 
 - `feat/ui` contains the browser adapter and UI only. It does not import or modify the implementation of Auth, Tickets or Chat services.
 - `apps/web/src/lib/api.ts` is the shared envelope/error/CSRF boundary. `apps/web/src/lib/tickets.ts` maps Contract-First 0.5.0 into UI view models.

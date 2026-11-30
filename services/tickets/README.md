@@ -1,4 +1,4 @@
-# Tickets foundation
+# Tickets Service
 
 Use Node 24 and run npm ci, npm run build, then npm start from this directory. PORT defaults to 3002 and TICKETS_BIND_HOST defaults to 127.0.0.1. GET /health reports process liveness.
 
@@ -22,7 +22,7 @@ Admin reassignment consults Auth's contracted agent-eligibility endpoint, then r
 
 On 27 November 2026, Node 24 lint, typecheck, build, Prisma validation and all 10 package tests passed on Windows. The integration test used disposable PostgreSQL 17 and synthetic Auth/Chat credentials, including two concurrent reassignment requests on separate connections, a forced outbox failure, former-assignee denial and paginated snapshots. Both npm audits reported zero vulnerabilities. The OpenAPI structural and migration smoke checks passed; Redocly reported five warnings. The Markdown checker failed on its existing Windows path-separator issue.
 
-OpenAPI lists HTTP `429` for reassignment. A rate-limiting policy for that route remains pending. The complete Auth–Tickets–Chat integration remains unverified.
+OpenAPI lists HTTP `429` for reassignment. A rate-limiting policy for that route remains pending. Subsequent local integration is recorded in [019](../../docs/019.Local-Verification.md); repeat on the ratified cut.
 
 ## Increment 5
 

@@ -2,7 +2,7 @@
 
 Entorno desechable para validar el contrato 0.6.0 con los servicios reales. No usa AWS, bases compartidas ni cuentas institucionales. Solo datos sintéticos.
 
-## Requisitos y arranque
+## Requisitos y arranque (solo entorno nuevo)
 
 Podman, OpenSSL, curl, Node.js 24 y npm. Desde la raíz del repositorio, instalar las dependencias y preparar los artefactos:
 
@@ -23,62 +23,31 @@ NGINX es el punto de entrada HTTPS/WSS. Los servicios y MongoDB se comunican por
 
 ## Verificación
 
-Para el demo migrado, usar `.gate2-work/demo-migrated/runtime` en lugar de `local-stack/runtime` en los comandos siguientes. Ejecutar los smokes que crean tickets/cuentas solo con autorización; para la comprobación de migración sin crear tickets usar demo-verify.mjs.
+Preferir el perfil aislado verification para pruebas mutantes. Para el demo migrado, solo comprobaciones autorizadas, sin cambiar cuentas nominales. El smoke Chromium confía en la clave pública del certificado; definir FIXIT_CHROMIUM_PATH si hace falta.
 
-```sh
-FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/browser-smoke.mjs
-FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/admin-browser-smoke.mjs
-sh infra/local/rate-limit-smoke.sh
-FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" node infra/local/swagger-browser-smoke.mjs
-FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" NODE_EXTRA_CA_CERTS="$PWD/.gate2-work/local-stack/runtime/certs/ca.crt" node infra/local/security-load-smoke.mjs
-```
+| Script (infra/local/) | Alcance |
+| --- | --- |
+| browser-smoke.mjs | Reporter, evidencia PNG, edición, claim, reasignación, chat, cierre, permisos y outbox |
+| admin-browser-smoke.mjs | Demo autorizado: cuenta ficticia nueva, activación, reset, desactivación/reactivación y cambio personal; deja la cuenta de prueba desactivada |
+| swagger-browser-smoke.mjs | Referencia pública sin internos |
+| red-team-smoke.mjs | 26 comprobaciones HTTPS, dos cuentas ficticias, sin mutación exitosa |
+| security-load-smoke.mjs | 14 negativas + 60 lecturas en 20 s, no Admin |
+| rate-limit-smoke.sh | NGINX desechable sin red externa: límites, spoof, Retry-After, recuperación |
+| verification-load.mjs / verification-gateway.mjs | Perfil verification exclusivo: carga HTTPS/WSS y caída controlada de Tickets |
 
-Si Playwright requiere un Chromium instalado por separado, definir `FIXIT_CHROMIUM_PATH` con su ejecutable. El smoke usa cinco sesiones aisladas y la UI real: crea un ticket con PNG sintético, edita mientras está OPEN, rechaza edición obsoleta o posterior al claim, reasigna por Admin y verifica que el agente anterior pierde lecturas, historial y acceso a mensajes nuevos incluso con su socket abierto. El agente nuevo conversa y resuelve; el Reporter cierra sin recarga manual gracias a JetStream y WSS. También verifica timeline, CSRF, aislamiento entre reporters y publicación del outbox. Las capturas quedan en `runtime/evidence/`.
-
-El smoke de administración usa el Admin inicial y crea un Reporter sintético adicional, comprueba la activación obligatoria, denegación de la API administrativa al Reporter, reset con revocación de sesión y desactivación/reactivación. Deja esa cuenta de prueba desactivada; nunca modifica las cuentas existentes ni captura contraseñas temporales. La pantalla real `/users` lista las cuentas desde Auth; solo permite crear Reporter y Support agent, y protege el Admin inicial. Las credenciales emitidas se muestran una vez y no se guardan en almacenamiento del navegador.
-
-El menú de cuenta ofrece Change password a los usuarios activos, incluido Admin. La activación y el cambio personal requieren contraseña actual/temporal, nueva y confirmación idéntica. Cada campo tiene control de visibilidad; las credenciales emitidas están ocultas por defecto. El backend exige CSRF, sesión adecuada, política de contraseña y confirmación; revoca todas las sesiones al cambiarla. El smoke verifica el menú Admin sin cambiar su contraseña y el cambio completo de una cuenta sintética. Para reasignar, abrir un ticket ASSIGNED o IN_PROGRESS como Admin y seleccionar Details & activity → Reassign agent; OPEN exige claim previo y CLOSED no admite reasignación. Solo agentes activos distintos del asignado son elegibles.
+Configurar FIXIT_LOCAL_STATE al runtime correcto, NODE_EXTRA_CA_CERTS="$FIXIT_LOCAL_STATE/certs/ca.crt" y FIXIT_LOCAL_PROFILE para scripts que lo admiten. Los de Admin y Swagger se diseñaron para demo 8443; no dirigirlos a otros perfiles sin revisar su guard. Revisar capturas en runtime/evidence antes de compartir. [019](../../docs/019.Local-Verification.md) contiene métricas, cobertura, guion y límites.
 
 ### Protección contra solicitudes excesivas
 
-NGINX limita las solicitudes API y handshakes Socket.IO por IP TCP observada (60/s, ráfaga adicional de 120) y aplica un presupuesto colectivo más estricto al login (5/s, ráfaga adicional de 20). Devuelve `429` JSON con `Retry-After: 2` como espera orientativa; no bloquea estáticos ni health. Auth separa 20 intentos no exitosos de login por identificador de correo normalizado en 15 minutos (HMAC, incluso si no existe la cuenta); las respuestas exitosas se descuentan. Una cuota colectiva de 120 solicitudes de login por minuto por peer acota el trabajo y la rotación de identificadores. La administración tiene 60 operaciones por usuario Admin autenticado en 15 minutos, y la activación conserva su cuota por usuario. `Retry-After` original llega al navegador. React deshabilita temporalmente Sign in, limpia la contraseña y presenta cuenta regresiva; no reintenta automáticamente. Recargar puede eliminar el contador visual, pero no reinicia el límite del servidor.
+Ver [C-07/C-08](../../docs/010.G1-Contracts.md#043-propuesta-de-eduardo-para-ratificar-c-07-y-c-08-29-nov). No saturar el demo ni confiar en IP suministrada por cliente. La blocklist local es sintética; para producción revisar [fuente SecLists](../../docs/018.Auth-Handoff.md), TLS, grants y proxy.
 
-`rate-limit-smoke.sh` valida NGINX con un upstream sintético en un contenedor separado sin red externa, sin cuentas ni secretos del stack; comprueba ambas cuotas, rechazo, cabeceras de IP no confiables, preservación de `Retry-After` del upstream y recuperación. No realizar pruebas de saturación contra el stack compartido. No confundir los presupuestos de conexión HTTP con el límite de mensajes Socket.IO de Chat.
+## Detener y reanudar
 
-Limitación local: Podman/NGINX pueden compartir una IP observada entre clientes; Auth todavía identifica el salto NGINX como su peer, no al cliente original. El límite individual evita que agotar la cuota de un correo bloquee a los demás, salvo si se agota un presupuesto colectivo. Una persona que conoce el correo de otra aún puede inducir un bloqueo temporal de ese identificador. Los valores son provisionales, sujetos a carga G2 y revisión de Rina. No habilitar `trust proxy` indiscriminadamente ni confiar en X-Forwarded-For de Internet. Antes de Cloud, revisar la topología Cloudflare→NGINX→Auth, contadores distribuidos y mitigación de abuso dirigido. Los contadores actuales son locales al proceso/gateway; no son un firewall DDoS ni un bloqueo permanente de cuenta.
-
-## Detener
-
-Para detener exclusivamente este stack sin borrar datos:
-
-```sh
-podman stop fixit-integration-nginx fixit-integration-chat fixit-integration-tickets fixit-integration-auth fixit-integration-nats fixit-integration-mongo fixit-integration-postgres
-```
-
-El script de arranque rechaza una ejecución si detecta el entorno anterior. Para recrearlo, primero revisar que los contenedores y datos son exclusivamente los de esta prueba y retirar el stack y su directorio runtime; no eliminar otros contenedores, volúmenes o bases.
-
-## Alcance y límites
-
-- Mantiene el contrato de acceso: los tickets disponibles muestran su resumen y la acción Claim; los detalles se consultan después de obtener la asignación.
-- El certificado público de NATS debe ser legible por los usuarios no privilegiados de Tickets y Chat. Si TLS falla, el outbox conserva eventos pendientes y reintenta; no desactivar la validación del certificado. Chat reintenta el consumo y reconstruye el estado desde el snapshot autorizado.
-- La blocklist es sintética. Para producción, usar la fuente SecLists aprobada y revisar la configuración de red, roles, rate limiting por IP y certificados.
-- No se valida aquí Cloudflare, AWS, recuperación ante fallos del entorno desplegado ni capacidad de producción.
-
-El smoke HTTP de seguridad/carga usa únicamente las tres cuentas sintéticas `reporter`, `other`, `agent` existentes y un ticket de prueba propio del Reporter. No usa Admin, no crea tickets ni cambia contraseñas. Ejecuta 14 verificaciones negativas y 20 rondas de tres lecturas simultáneas, una ronda por segundo; registra códigos y percentiles, no credenciales ni contenidos. No representa una prueba de saturación ni certifica capacidad de producción. Si se cambia la contraseña de Admin, el archivo de credenciales inicial queda obsoleto; no restablecerlo automáticamente.
+Verificar inventario, etiquetas, red y puertos según [HANDOFF](../../HANDOFF.md). Para un perfil existente, iniciar PostgreSQL, Mongo, NATS, Auth, Tickets, Chat, NGINX, comprobando salud y certificado antes de acceder. Detener en orden inverso con podman stop --time 30 y comprobar salidas limpias. No repetir start.sh ni reseedear sobre recursos existentes. No ejecutar down -v, rm -v, prune ni reset. Los perfiles comparten localhost: las cookies no se aíslan por puerto, usar contextos de navegador separados.
 
 ### Swagger UI (G4)
 
-`https://localhost:8443/api-docs/` muestra la referencia pública de OpenAPI 0.6.0 (22 rutas / 25 operaciones). `npm run build` en `apps/web` genera los archivos desde el contrato canónico; no se mantiene una segunda especificación manual. Se omiten `/internal/v1` y el esquema serviceBearer; el portal es de solo lectura, sin Try it out, sin CDN, validador remoto ni persistencia de autorización. NGINX aplica CSP específica y 404 para archivos ausentes. El contrato completo sigue en `docs/openapi.json` para el equipo. No habilitar este portal en Cloud sin revisión explícita de la exposición.
-
-Dependency RFC: `swagger-ui-dist@5.36.0` (Apache-2.0) fijado como devDependency y en lockfile, usado para generar recursos estáticos de documentación sin nuevo servicio. Se conservan LICENSE/NOTICE. Alternativa: HTML manual o CDN; descartadas por duplicación y dependencia externa, respectivamente. `npm audit --audit-level=high` reportó 0 vulnerabilidades. Su dependencia transitiva `@scarf/scarf` tiene postinstall de telemetría; mantener `SCARF_ANALYTICS=false` al instalar (CI configurada; npm local bloqueó ese script). Revisión de dependencia por equipo pendiente.
-
-### Cobertura y evidencia de defensa
-
-Ver [matriz de verificación local](../../docs/019.Local-Verification.md) y ejecutar `sh scripts/ci/check-coverage.sh` desde la raíz con dependencias instaladas y motor Docker compatible. Los resultados quedan fuera de Git.
-
-### Red Team local acotado
-
-Desde la raíz: `FIXIT_LOCAL_STATE="$PWD/.gate2-work/local-stack/runtime" NODE_EXTRA_CA_CERTS="$PWD/.gate2-work/local-stack/runtime/certs/ca.crt" node infra/local/red-team-smoke.mjs`. Usa Reporter y Other sintéticos ya activos y un ticket propio de Reporter; 26 comprobaciones, sin cambiar cuentas/tickets, no imprime credenciales. Complementar con `sh infra/local/rate-limit-smoke.sh` (fixture aislado). No lanzar contra sistemas externos ni confundir con pentest completo.
+https://localhost:8443/api-docs/ sirve OpenAPI público 0.6.0 generado por build (22 rutas / 25 operaciones); excluye internos/serviceBearer, solo consulta sin Try it out/CDN/validador remoto. No habilitar en Cloud sin revisión. Dependency RFC: swagger-ui-dist@5.36.0 Apache-2.0, devDependency fijada, LICENSE/NOTICE y SCARF_ANALYTICS=false; audit high PASS en corte registrado. [RFC completo](https://github.com/caml07/FixIt/blob/6c5137a/infra/local/README.md).
 
 ### Perfil de recuperación y persistencia (G2/G3)
 
@@ -177,74 +146,19 @@ ni seguridad de respaldos con datos reales.
 
 ### Migración del demo heredado (29 nov 2026, ejecutada)
 
-El demo original estaba detenido; con autorización del usuario se inició
-únicamente PostgreSQL/Mongo/NATS para capturar el baseline. El gateway y los
-escritores se mantuvieron detenidos hasta terminar el backup. No se reseedeó,
-rotaron credenciales, tocaron AWS ni eliminaron contenedores o volúmenes. El
-script `demo-migrate.py` es de **una sola migración** y rechaza el perfil
-migrado y los destinos existentes. No volver a ejecutar sus pasos sobre el
-demo actual.
+Migración autorizada y verificada; cinco volúmenes nombrados, imágenes/credenciales originales, siete contenedores originales preservados detenidos. Ver [019](../../docs/019.Local-Verification.md) para hashes y límites y [HANDOFF](../../HANDOFF.md) para inventario. Generación 01 incompleta: no restaurar. No repetir demo-migrate.py backup/stage/cutover sobre el demo migrado.
 
-Generación válida: `.gate2-work/backups/demo-20261129-02/` (254067712 bytes,
-seis TAR y manifest SHA-256, directorio 0700, archivos 0600). La generación
-01 quedó incompleta al detectar configdb vacío; no tiene manifest válido y
-no debe restaurarse. El script admite configdb vacío y rechaza archivos
-corruptos, rutas inseguras, enlaces y miembros duplicados. El backup incluye
-los volúmenes anónimos PG, Mongo data/configdb y exporta /data de NATS y
-/var/lib/fixit/attachments de Tickets desde sus capas escribibles detenidas.
-La configuración y TLS de servicio se conservaron; la clave privada de la CA
-original sigue solo en su runtime original.
-
-Se importaron los cinco volúmenes nuevos `fixit-integration-{postgres,mongo,
-mongo-config,nats,attachments}-data`, etiquetados demo. Se compararon todos
-los hashes de archivos importados y las ocho tablas PostgreSQL y dos
-colecciones MongoDB (incluidos índices); broker última secuencia y ACK 51,
-pendientes 0. Los mensajes JetStream anteriores ya habían expirado según
-su retención de una hora. Se usaron los IDs de imagen originales, sin
-actualizar servicios. La verificación HTTP previa y posterior al cutover
-pasó: login Reporter sintético, ticket histórico, mensajes, timeline,
-adjunto, rechazo a otro Reporter, outbox 0 y durable. Se generaron y
-revocaron sesiones sintéticas para las comprobaciones; no se modificaron
-cuentas nominales ni tickets. No se probó una cookie de sesión antigua del
-demo, aunque las 84 filas originales coincidieron antes de los logins.
-
-Estado final:
-
-- Demo operativo 8443: siete contenedores `fixit-integration-*`, red
-  `fixit-demo-migrated-net`, runtime `.gate2-work/demo-migrated/runtime`.
-- Rollback: siete contenedores originales `fixit-demo-rollback-*`, detenidos
-  con sus mismos IDs, capas y volúmenes anónimos, red `fixit-integration-net`,
-  runtime `.gate2-work/local-stack/runtime`. No iniciarlos junto con el demo.
-- Recovery y restore de 9443/10443 sin cambios, detenidos con datos.
-
-Comprobación no destructiva de la copia actual (dos logins sintéticos y
-logout, sin crear tickets):
+Comprobación de la copia actual, con demo activo y permiso para dos logins sintéticos (no crea tickets):
 
 ```sh
 export PATH="$PWD/.gate2-work/bin:$PATH"
 state="$PWD/.gate2-work/demo-migrated/runtime"
 curl --cacert "$state/certs/ca.crt" -fsS https://localhost:8443/health
-NODE_EXTRA_CA_CERTS="$state/certs/ca.crt"   node infra/local/demo-verify.mjs api fixit-integration "$state"
+NODE_EXTRA_CA_CERTS="$state/certs/ca.crt" node infra/local/demo-verify.mjs api fixit-integration "$state"
 python3 infra/local/demo-migrate.py verify demo-20261129-02
 ```
 
-**Rollback manual, no ejecutado:** no volver automáticamente al snapshot
-anterior si el demo ya recibió nuevas escrituras. Primero autorizar una
-ventana, respaldar el estado actual y reconciliar cualquier cambio posterior.
-Confirmar los IDs originales con el manifest privado, que los siete
-contenedores rollback están detenidos y que las etiquetas/red del demo
-actual son las esperadas. Detener los siete actuales (ingreso y escritores
-primero), renombrarlos a un prefijo de reserva libre y luego renombrar los
-siete rollback a sus nombres `fixit-integration-*`. No borrar recursos.
-Iniciar en orden PostgreSQL, Mongo, NATS, Auth, Tickets, Chat, NGINX; verificar
-salud y permisos con el runtime original. Si hay fallo parcial, inventariar
-nombres/IDs antes de continuar, no hacer reset, prune ni rm -v.
-Los certificados siguen sujetos a su caducidad original.
-
-Los backups de recovery siguen separados. El procedimiento recurrente para
-el demo migrado se describe abajo. Sigue pendiente restore integral de nuevas
-generaciones, cifrado/off-host y política de revocación post-restore. Esta
-migración no certifica RPO/RTO ni cierre formal de G2/G3.
+**Rollback manual no probado:** autorizar ventana, respaldar estado actual y reconciliar todas las escrituras posteriores. Confirmar IDs originales con manifest privado, etiquetas/red y los siete rollback detenidos. Detener demo (ingreso/escritores primero); renombrar actuales a prefijo de reserva libre, después rollback a nombres fixit-integration-*. No borrar recursos. Iniciar en orden de dependencias; verificar salud, permisos y TLS con runtime original. Si falla un rename, inventariar nombres/IDs antes de continuar. Nunca iniciar ambos demos. [Procedimiento e inventario históricos completos](https://github.com/caml07/FixIt/blob/6c5137a/infra/local/README.md#-migraci%C3%B3n-del-demo-heredado-29-nov-2026-ejecutada).
 
 ## Perfil verification: carga y seguridad
 

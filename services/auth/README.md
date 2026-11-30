@@ -1,4 +1,4 @@
-# Auth Service (prototipo)
+# Auth Service
 
 Express, TypeScript, Prisma y PostgreSQL. Las rutas y respuestas siguen el
 [OpenAPI](../../docs/openapi.json); el servicio no contiene Tickets ni Chat.
@@ -23,7 +23,7 @@ proxy definitivo, carga representativa ni el aprovisionamiento de secretos.
 
 ## Verificacion local sin AWS
 
-Requisitos: Node 22.12+ compatible con Prisma 7, npm, Podman o Docker,
+Requisitos: Node 24 (CI y runtime actual), npm, Podman o Docker,
 OpenSSL y acceso al registro de paquetes e imagen PostgreSQL 17.
 
 ```sh
@@ -87,18 +87,7 @@ de sus ejecutables. Sin ambas variables se omite; no se considera aprobada por
 una suite que la haya omitido. El certificado local autofirmado solo se acepta
 en ese navegador de prueba y no configura la confianza del sistema.
 
-La prueba opcional de integracion Auth–Tickets se ejecuta con
-`FIXIT_AUTH_TICKETS_TEST=1` y `FIXIT_TICKETS_REVIEW_DIR` apuntando a una copia
-compilada de Tickets; `check-auth.sh` crea PostgreSQL temporal y roles de
-runtime separados. Usa los controladores HTTP reales de ambas ramas para
-comprobar lectura con sesion, aislamiento entre reporters, logout y fallo
-cerrado si Auth no responde. La configuracion publicada de Tickets rechaza
-mutaciones porque aun no conecta CSRF. Una segunda instancia solo de prueba
-inyecta un verificador que consulta Auth real y ensaya creacion, token invalido,
-origen invalido, reasignacion y elegibilidad. No modifica el codigo de Tickets
-ni habilita su servidor publicado. Una falla inyectada en ese verificador
-produce 403 en la version actual de Tickets; el contrato pide 503 si Auth no
-esta disponible. La integracion completa y esa distincion quedan pendientes.
+La prueba opcional Auth–Tickets usa FIXIT_AUTH_TICKETS_TEST=1 y FIXIT_TICKETS_REVIEW_DIR con una copia compilada de Tickets. check-auth.sh crea PG17 y roles desechables. La integración posterior de Tickets 0.5.0 ya conecta CSRF real; no confundir los resultados del prototipo con el corte actual. Revisar [019](../../docs/019.Local-Verification.md) y [G1](../../docs/010.G1-Contracts.md) para criterios y skips.
 
 `npm run auth:check-db` verifica que `AUTH_DATABASE_URL` pueda conectar y
 consultar las tablas de usuarios y sesiones de Auth. Devuelve codigo 0 cuando
@@ -126,9 +115,9 @@ instaladas; no se ha preparado como probe de imagen de produccion.
 | `AUTH_CSRF_KEY` | Secreto aleatorio independiente de al menos 32 caracteres |
 | `AUTH_TICKETS_SERVICE_TOKEN` | Credencial interna distinta para Tickets |
 | `AUTH_CHAT_SERVICE_TOKEN` | Credencial interna distinta para Chat |
-| `AUTH_LOGIN_RATE_LIMIT` | Limite de login por IP directa cada 15 min; default y maximo 20 |
-| `AUTH_ADMIN_RATE_LIMIT` | Limite de rutas Admin por IP directa cada 15 min; default y maximo 60 |
-| `AUTH_ACTIVATION_RATE_LIMIT` | Limite de activacion por cuenta cada 15 min; default y maximo 20 |
+| `AUTH_LOGIN_RATE_LIMIT` | Intentos no exitosos por correo normalizado cada 15 min; default/máximo 20 (presupuesto peer fijo 120/min) |
+| `AUTH_ADMIN_RATE_LIMIT` | Operaciones por ID Admin autorizado cada 15 min; default/máximo 60 |
+| `AUTH_ACTIVATION_RATE_LIMIT` | Activación/cambio por cuenta cada 15 min; default/máximo 20 |
 | `AUTH_PORT` | Puerto; por defecto 3001 |
 | `AUTH_BIND_HOST` | Por defecto 127.0.0.1; no exponer directamente a Internet |
 | `AUTH_FULL_SESSION_SECONDS` | Duracion absoluta, por defecto 28800 (8 h) |
@@ -164,67 +153,14 @@ instaladas; no se ha preparado como probe de imagen de produccion.
   Tickets debe validar Origin/Fetch Metadata, exigir ambos `active:true` y
   `csrfValid:true` en cada mutacion y rechazar errores o respuesta incompleta.
   No compartir `AUTH_CSRF_KEY` ni tratar introspeccion exitosa por si sola
-  como validacion CSRF. La integracion con Tickets sigue pendiente de prueba.
+  como validacion CSRF. La frontera con Tickets real está verificada en cortes anteriores; repetir en el corte ratificado.
 
 - Sesiones opacas con revocacion y timeout absoluto e inactividad persistida
   en `auth.sessions.last_seen_at`; introspeccion acepta solo sesiones FULL.
 - Contrato 0.6.0 en local-integration: `/api/v1/auth/password/change` permite a una cuenta ACTIVE con sesion FULL (incluido Admin) cambiar su propia contraseña. `/password/activate` exige sesion provisional. Ambos requieren `currentPassword`, `newPassword` y `confirmPassword` idéntica a la nueva, CSRF y Origin válido, política Argon2id/blocklist, y comparten la cuota por usuario. El cambio transaccional revoca todas las sesiones y elimina la cookie; el cambio personal audita `PASSWORD_CHANGED` (migración 20261129000100). La confirmación es obligatoria y requiere actualizar clientes antiguos. La cuenta Admin continúa protegida de reset/desactivación por terceros. Revisión de Rina pendiente.
-- La activacion limita a 20 intentos por cuenta en 15 minutos, despues de
-  autenticar la sesion provisional y validar CSRF. Los limitadores son en
-  memoria; aun requieren revision para multiples replicas y proxy de confianza.
-  En `local-integration`, login aplica una cuota de 20 intentos no exitosos por
-  correo normalizado (HMAC; aplica tambien a identificadores inexistentes), en
-  15 minutos, y otra cuota colectiva de 120 solicitudes por minuto por IP
-  directa. Un proxy puede compartir la segunda cuota, pero no la individual.
-  Los valores `X-Forwarded-For` del cliente no se usan como identidad confiable.
-  Con varias replicas los contadores no se comparten y se reinician con cada
-  proceso. Antes de habilitar replicas o exponer el servicio, definir la
-  topologia de proxies de confianza y un contador compartido, y comprobar el
-  comportamiento con solicitudes reales; no habilitar confianza universal en
-  cabeceras reenviadas. La suite local comprueba el rechazo del spoofing, no
-  valida una topologia de despliegue ni limitacion distribuida.
-  Las tres variables opcionales permiten reducir los limites existentes; valores
-  invalidos, cero o superiores al maximo hacen fallar el arranque. La ventana
-  de 15 minutos permanece fija para login individual, activacion y Admin;
-  las cuotas Admin usan el ID del usuario autorizado, no la IP directa.
-  No configurar `trust proxy` ni confiar en `CF-Connecting-IP` o
-  `X-Forwarded-For` hasta identificar cada salto, restringir acceso directo y
-  verificar que el ultimo proxy confiable sobrescribe las cabeceras. La
-  [guia oficial de Express](https://expressjs.com/en/guide/behind-proxies/)
-  explica por que la configuracion debe coincidir con la topologia real. Las
-  variables no convierten el almacenamiento en memoria en un limite compartido.
-  La prueba local `rate-limit.test.mjs` pasa peticiones a traves de un proxy
-  HTTP temporal que reenvia direcciones de cliente distintas: Auth mantiene
-  cuotas independientes por correo, sin confiar en esos encabezados. La prueba
-  del proceso real con PG verifica login exitoso repetido de otra cuenta y que
-  peticiones anonimas no consumen la cuota Admin. Los limites colectivos pueden
-  afectar una red compartida bajo saturacion; el bloqueo dirigido a un correo
-  sigue siendo posible. Pendiente revisar con Rina y calibrar G2; no valida
-  Cloudflare ni el proxy definitivo.
-- La blocklist incorporada es solo un minimo de desarrollo. Para produccion,
-  provisionar un corpus local revisado de contrasenas comunes/comprometidas,
-  con licencia y procedencia documentadas; no enviar contrasenas del usuario
-  a servicios externos. La carga falla si falta el archivo en produccion o
-  esta vacio, no contiene ninguna entrada compatible con la politica de
-  longitud de FixIt o no es UTF-8 valido. Se preservan los espacios que forman
-  parte de cada entrada. Esto por si solo no certifica cumplimiento de NIST.
-  La lista NCSC de 100 000 contrasenas difundidas corresponde a un analisis de
-  [2019](https://www.ncsc.gov.uk/sites/default/files/documents/NCSC_Annual%20Review_2019%20FINAL%20double%20pages%20V2.pdf)
-  y se selecciono como fuente inicial en `dev`, documento 018, mediante una
-  revision fija de SecLists y su SHA-256. El corpus no es exhaustivo y su
-  cobertura de contrasenas largas necesita revision antes de produccion.
-  [Pwned Passwords](https://haveibeenpwned.com/Passwords) ofrece hashes para
-  consulta local, pero el cargador actual espera texto UTF-8, no hashes.
-  Para repetir la prueba HTTP con el archivo verificado, asignar su ruta absoluta
-  a `FIXIT_TEST_PASSWORD_BLOCKLIST_FILE` y ejecutar `scripts/ci/check-auth.sh`.
-  La prueba comprueba el SHA-256 fijado, carga el corpus y verifica rechazo en
-  activacion y aceptacion de una contrasena sintetica que no figura en la lista.
-  Esta variable es solo para pruebas; el despliegue usa
-  `AUTH_PASSWORD_BLOCKLIST_FILE` y requiere provisionamiento separado.
-- Los valores de timeout y Argon2id son defaults de desarrollo pendientes de
-  calibracion. Las pruebas locales de concurrencia, navegador HTTPS, readiness e
-  integracion cubren escenarios limitados; quedan pendientes la topologia real,
-  la integracion completa con Tickets y Chat y el despliegue. No declarar G4 PASS.
+- Límites y política de proxy: [C-07](../../docs/010.G1-Contracts.md#043-propuesta-de-eduardo-para-ratificar-c-07-y-c-08-29-nov). Las variables permiten reducir cuotas (valores cero, inválidos o superiores al máximo impiden arranque). Sin trust proxy global, sin contador distribuido. Pruebas y límites en [019](../../docs/019.Local-Verification.md).
+- Blocklist: el cargador de producción rechaza archivo ausente, vacío, UTF-8 inválido o sin entradas compatibles con la longitud; no enviar contraseñas a terceros. Para probar el corpus fijado por SHA-256, usar FIXIT_TEST_PASSWORD_BLOCKLIST_FILE con ruta absoluta y ejecutar scripts/ci/check-auth.sh sobre PG desechable; no confundir con AUTH_PASSWORD_BLOCKLIST_FILE de despliegue.
+- Contraseñas y sesiones: [G1](../../docs/010.G1-Contracts.md), [blocklist](../../docs/018.Auth-Handoff.md). Reconciliar resultado incierto antes de repetir, no revelar secretos ni asumir rollback.
 
 ## Decision de dependencias: override de Effect
 
@@ -235,15 +171,6 @@ Validar con lockfile reproducible, generacion/migracion Prisma, tests,
 build y audit. Retirar el override cuando Prisma incorpore una version
 corregida y compatible. Fuente: https://github.com/advisories/GHSA-7589-6fvf-x4pw.
 
-## Evidencia local del 23 de noviembre de 2026
+## Evidencia
 
-Base de Rina: `2f51830`. Correcciones: `6c3d55d` (contrato) y `b5a7c1d`
-(seguridad y CI). Se ejecuto `node scripts/ci/check-apps.mjs`: PASS, con
-`npm ci`, lint, typecheck, 4/4 tests (incluye PostgreSQL 17 real con rol
-restringido), build y `npm audit --omit=dev --audit-level=high` (0 alertas).
-Prisma 7.10.1 genero cliente y aplico la migracion existente sin cambios.
-Los casos agregados cubren contrasenas bloqueadas, inactividad en `/me` e
-introspeccion y limite de activacion por cuenta. Los checks de docs y
-estructura OpenAPI pasaron; Redocly 2.79.0 valido con 5 warnings existentes.
-No quedaron contenedores temporales. No se uso AWS ni una BD real del equipo.
-No se ha comprobado GitHub Actions remoto ni se certifica G4.
+[019](../../docs/019.Local-Verification.md) conserva el corte integrado. [Manual anterior completo](https://github.com/caml07/FixIt/blob/6c5137a/services/auth/README.md) conserva evidencia del 23 nov, pruebas opcionales, límites y resultados históricos. No se declara G4 PASS ni despliegue Cloud.
