@@ -90,7 +90,7 @@ function MessageBubble({
 
 function ChatConversation({ ticket, user }: { ticket: Ticket; user: User }) {
   const { expireSession } = useAuth();
-  const enabled = ticket.status !== "OPEN" && ticket.status !== "CANCELLED";
+  const enabled = ticket.status !== "OPEN";
   const canSend = ticket.status === "ASSIGNED" || ticket.status === "IN_PROGRESS";
   const { messages, state, error, send, retry, hasOlder, loadingOlder, loadOlder } =
     useChatRoom({

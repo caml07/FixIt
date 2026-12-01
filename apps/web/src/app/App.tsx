@@ -2,6 +2,7 @@ import { LifeBuoy } from "lucide-react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ApiErrorState } from "../components/ApiErrorState";
 import { AppShell } from "../components/AppShell";
+import { PwaStatus } from "../components/PwaStatus";
 import { ApiError } from "../lib/api";
 import { defaultPathForRole } from "../lib/auth";
 import { ActivatePasswordPage } from "../pages/ActivatePasswordPage";
@@ -98,6 +99,7 @@ function AppGate() {
 export function App() {
   return (
     <BrowserRouter>
+      <PwaStatus />
       <ToastProvider>
         <AuthProvider>
           <AppGate />

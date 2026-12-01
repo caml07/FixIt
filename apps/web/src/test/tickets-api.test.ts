@@ -333,6 +333,27 @@ describe("ticketsApi against Contract-First 0.5.0", () => {
     expect(ticket.version).toBe(1);
   });
 
+  it("does not create a ticket if obtaining a CSRF token fails", async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { message: "Not signed in" } }), {
+        status: 401,
+      }),
+    );
+    await expect(
+      ticketsApi.create(
+        {
+          title: "Network",
+          description: "Offline",
+          category: "NETWORK",
+          urgency: "HIGH",
+        },
+        reporter,
+      ),
+    ).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("uses expectedVersion and the contract's `to` field for status changes", async () => {
     const fetchMock = vi.mocked(fetch);
     fetchMock

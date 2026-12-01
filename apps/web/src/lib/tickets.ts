@@ -127,6 +127,7 @@ function mapSummary(summary: TicketSummary, user: User, scope: TicketScope): Tic
     updatedAt: summary.createdAt,
     description: "",
     version: null,
+    summaryOnly: scope === "available",
     attachments: [],
   };
 }

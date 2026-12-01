@@ -58,11 +58,11 @@ export function TicketTable({
             {tickets.map((ticket) => (
               <tr key={ticket.id} data-testid={`ticket-row-${ticket.reference}`}>
                 <td className="ticket-cell-main">
-                  {onClaim ? (
-                    <div className="ticket-title-link">
+                  {(ticket.summaryOnly ?? Boolean(onClaim)) ? (
+                    <span className="ticket-title-link">
                       <span className="ticket-ref">{ticket.reference}</span>
                       <span className="ticket-subject">{ticket.title}</span>
-                    </div>
+                    </span>
                   ) : (
                     <Link className="ticket-title-link" to={`/tickets/${ticket.id}`}>
                       <span className="ticket-ref">{ticket.reference}</span>
@@ -132,7 +132,7 @@ export function TicketTable({
               <span className="ticket-ref">{ticket.reference}</span>
               <StatusBadge status={ticket.status} />
             </div>
-            {onClaim ? (
+            {(ticket.summaryOnly ?? Boolean(onClaim)) ? (
               <span className="ticket-mobile-title">{ticket.title}</span>
             ) : (
               <Link className="ticket-mobile-title" to={`/tickets/${ticket.id}`}>

@@ -14,6 +14,7 @@ import { useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth, useToast } from "../app/providers";
 import { previewAuth } from "../lib/auth";
+import { isPreviewTickets } from "../lib/tickets";
 import type { Role } from "../lib/types";
 import { Avatar } from "./Avatar";
 
@@ -114,17 +115,15 @@ export function AppShell() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-preview-card">
-            <span className="sidebar-preview-dot" />
-            <div>
-              <strong>{previewAuth ? "Local preview" : "FixIt workspace"}</strong>
-              <small>
-                {previewAuth
-                  ? "Sample data · no live accounts"
-                  : "Authenticated service desk"}
-              </small>
+          {(previewAuth || isPreviewTickets()) && (
+            <div className="sidebar-preview-card">
+              <span className="sidebar-preview-dot" />
+              <div>
+                <strong>Local preview</strong>
+                <small>Sample data · no live accounts</small>
+              </div>
             </div>
-          </div>
+          )}
           <div className="sidebar-version">
             FIXIT WORKSPACE <span>0.1.0</span>
           </div>
@@ -149,10 +148,12 @@ export function AppShell() {
             </div>
           </div>
           <div className="topbar-actions">
-            <span className="preview-pill">
-              <span />
-              {previewAuth ? "Local preview" : "Connected"}
-            </span>
+            {(previewAuth || isPreviewTickets()) && (
+              <span className="preview-pill">
+                <span />
+                Local preview
+              </span>
+            )}
             <div className="account-menu-wrap">
               <button
                 className="account-trigger"
@@ -198,7 +199,7 @@ export function AppShell() {
           </div>
         </header>
 
-        {previewAuth && (
+        {(previewAuth || isPreviewTickets()) && (
           <div className="preview-notice">
             <span className="preview-notice-mark">i</span>
             <span>
