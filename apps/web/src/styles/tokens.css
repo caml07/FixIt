@@ -4,8 +4,6 @@
   background: #edf1eb;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 
   --canvas: #edf1eb;
   --surface: #fffefa;
@@ -42,6 +40,7 @@
 
 html {
   min-width: 320px;
+  font-size: 112.5%;
   scroll-behavior: smooth;
 }
 
@@ -51,7 +50,7 @@ body {
   min-height: 100vh;
   background: var(--canvas);
   color: var(--ink);
-  font-size: 14px;
+  font-size: 1rem;
   line-height: 1.55;
 }
 

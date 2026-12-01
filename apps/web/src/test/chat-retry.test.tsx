@@ -144,3 +144,132 @@ it("expires the local session when the Chat handshake reports UNAUTHORIZED", asy
   expect((result.current.error as ApiError).status).toBe(401);
   unmount();
 });
+
+it("loads a long conversation progressively, without scanning it again after a send", async () => {
+  const historyFetch = vi.fn(async (input: string) => {
+    const cursor = new URL(input, "https://fixit.test").searchParams.get("cursor");
+    const page = cursor ? Number(cursor) : 0;
+    const items = Array.from({ length: 50 }, (_, i) => ({
+      id: `message-${1050 - page * 50 - i}`,
+      createdAt: new Date((1050 - page * 50 - i) * 1000).toISOString(),
+    })).reverse();
+    return new Response(
+      JSON.stringify({
+        data: { items, nextCursor: page < 20 ? String(page + 1) : null },
+      }),
+      { status: 200 },
+    );
+  });
+  vi.stubGlobal("fetch", historyFetch);
+  socket.timeout.mockImplementation(() => ({
+    emitWithAck: async () => ({ ok: true }),
+  }));
+  const { useChatRoom } = await import("../hooks/useChatRoom");
+  const { result, unmount } = renderHook(() =>
+    useChatRoom({ ticketId: "ticket", enabled: true, canSend: true }),
+  );
+  await act(async () => {
+    socket.handlers.get("connect")?.();
+  });
+  await waitFor(() => expect(result.current.state).toBe("connected"));
+  expect(historyFetch).toHaveBeenCalledTimes(1);
+  expect(result.current.messages).toHaveLength(50);
+  for (let page = 1; page <= 20; page++) {
+    await act(async () => {
+      await result.current.loadOlder();
+    });
+    expect(result.current.messages).toHaveLength((page + 1) * 50);
+  }
+  expect(result.current.hasOlder).toBe(false);
+  await act(async () => {
+    await result.current.send("Hello");
+  });
+  expect(historyFetch).toHaveBeenCalledTimes(22);
+  expect(result.current.messages).toHaveLength(1050);
+  unmount();
+});
+
+it("rejects a repeated cursor without discarding already loaded history", async () => {
+  const historyFetch = vi.fn(
+    async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            items: [{ id: "known", createdAt: new Date(0).toISOString() }],
+            nextCursor: "same",
+          },
+        }),
+        { status: 200 },
+      ),
+  );
+  vi.stubGlobal("fetch", historyFetch);
+  socket.timeout.mockImplementation(() => ({
+    emitWithAck: async () => ({ ok: true }),
+  }));
+  const { useChatRoom } = await import("../hooks/useChatRoom");
+  const { result, unmount } = renderHook(() =>
+    useChatRoom({ ticketId: "ticket", enabled: true, canSend: true }),
+  );
+  await act(async () => {
+    socket.handlers.get("connect")?.();
+  });
+  await waitFor(() => expect(result.current.state).toBe("connected"));
+  await act(async () => {
+    await result.current.loadOlder();
+  });
+  expect(historyFetch).toHaveBeenCalledTimes(2);
+  expect(result.current.error).toMatchObject({ code: "PAGINATION_ERROR" });
+  expect(result.current.messages).toHaveLength(1);
+  expect(result.current.hasOlder).toBe(false);
+  unmount();
+});
+
+it("reconnects from the newest page until the previously confirmed history overlaps", async () => {
+  const msg = (i: number) => ({
+    id: `m-${i}`,
+    createdAt: new Date(i * 1000).toISOString(),
+  });
+  let reconnected = false;
+  const historyFetch = vi.fn(async (input: string) => {
+    const cursor = new URL(input, "https://fixit.test").searchParams.get("cursor");
+    const items = !reconnected
+      ? [msg(1), msg(2)]
+      : cursor
+        ? [msg(2), msg(3)]
+        : [msg(4), msg(5)];
+    return new Response(
+      JSON.stringify({
+        data: { items, nextCursor: reconnected && !cursor ? "older" : null },
+      }),
+      { status: 200 },
+    );
+  });
+  vi.stubGlobal("fetch", historyFetch);
+  socket.timeout.mockImplementation(() => ({
+    emitWithAck: async () => ({ ok: true }),
+  }));
+  const { useChatRoom } = await import("../hooks/useChatRoom");
+  const { result, unmount } = renderHook(() =>
+    useChatRoom({ ticketId: "ticket", enabled: true, canSend: true }),
+  );
+  await act(async () => {
+    socket.handlers.get("connect")?.();
+  });
+  await waitFor(() => expect(result.current.state).toBe("connected"));
+  reconnected = true;
+  await act(async () => {
+    socket.handlers.get("disconnect")?.();
+    socket.handlers.get("connect")?.();
+  });
+  await waitFor(() =>
+    expect(result.current.messages.map((m) => m.id)).toEqual([
+      "m-1",
+      "m-2",
+      "m-3",
+      "m-4",
+      "m-5",
+    ]),
+  );
+  expect(historyFetch).toHaveBeenCalledTimes(3);
+  unmount();
+});

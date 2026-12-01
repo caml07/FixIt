@@ -34,6 +34,7 @@ export interface Ticket {
   location?: string;
   equipment?: string;
   version: number | null;
+  summaryOnly?: boolean;
   attachments?: TicketAttachment[];
 }
 
