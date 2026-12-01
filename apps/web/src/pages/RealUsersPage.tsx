@@ -3,17 +3,13 @@ import { type FormEvent, useState } from "react";
 import { useAuth, useToast } from "../app/providers";
 import { ApiErrorState } from "../components/ApiErrorState";
 import { Avatar } from "../components/Avatar";
+import { RoleBadge, roleLabels } from "../components/Badges";
 import { PageHeader } from "../components/PageHeader";
 import { PasswordField } from "../components/PasswordField";
 import { useMountEffect } from "../hooks/useMountEffect";
 import { type Account, type AccountAction, adminApi } from "../lib/admin";
 import { ApiError } from "../lib/api";
 
-const roleLabels = {
-  REPORTER: "Reporter",
-  SUPPORT_AGENT: "Support agent",
-  ADMIN: "Administrator",
-};
 const statusLabels = {
   ACTIVE: "Active",
   PENDING_PASSWORD_CHANGE: "Pending password change",
@@ -340,6 +336,9 @@ export function RealUsersPage() {
                         <Avatar name={user.displayName} size="medium" />
                         <span>
                           <strong>{user.displayName}</strong>
+                          <span className="user-role-mobile">
+                            <RoleBadge accountRole={user.role} />
+                          </span>
                           <small>
                             {user.role === "ADMIN" ? "Protected account" : user.email}
                           </small>
@@ -347,11 +346,7 @@ export function RealUsersPage() {
                       </div>
                     </td>
                     <td>
-                      <span
-                        className={`role-label role-${user.role.toLowerCase().replaceAll("_", "-")}`}
-                      >
-                        {roleLabels[user.role]}
-                      </span>
+                      <RoleBadge accountRole={user.role} />
                     </td>
                     <td>{user.email}</td>
                     <td>

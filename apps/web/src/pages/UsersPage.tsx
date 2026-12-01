@@ -2,16 +2,11 @@ import { Plus, UserPlus, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useTickets, useToast } from "../app/providers";
 import { Avatar } from "../components/Avatar";
+import { RoleBadge } from "../components/Badges";
 import { PageHeader } from "../components/PageHeader";
 import { previewUsers } from "../lib/fixtures";
 import type { Role, User } from "../lib/types";
 import { RealUsersPage } from "./RealUsersPage";
-
-const roleLabels: Record<Role, string> = {
-  REPORTER: "Reporter",
-  SUPPORT_AGENT: "Support agent",
-  ADMIN: "Administrator",
-};
 
 export function UsersPage() {
   const [users, setUsers] = useState<User[]>(previewUsers);
@@ -162,6 +157,9 @@ export function UsersPage() {
                       <Avatar name={user.displayName} size="medium" />
                       <span>
                         <strong>{user.displayName}</strong>
+                        <span className="user-role-mobile">
+                          <RoleBadge accountRole={user.role} />
+                        </span>
                         <small>
                           {user.userId === "22222222-2222-4222-8222-222222222222"
                             ? "Current reporter"
@@ -171,11 +169,7 @@ export function UsersPage() {
                     </div>
                   </td>
                   <td>
-                    <span
-                      className={`role-label role-${user.role.toLowerCase().replaceAll("_", "-")}`}
-                    >
-                      {roleLabels[user.role]}
-                    </span>
+                    <RoleBadge accountRole={user.role} />
                   </td>
                   <td>{user.email}</td>
                   <td>

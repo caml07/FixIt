@@ -1,4 +1,4 @@
-import type { Priority, TicketStatus, Urgency } from "../lib/types";
+import type { Priority, Role, TicketStatus, Urgency } from "../lib/types";
 
 const statusLabels: Record<TicketStatus, string> = {
   OPEN: "Open",
@@ -42,6 +42,34 @@ export function UrgencyBadge({ urgency }: { urgency: Urgency }) {
   return (
     <span className={`urgency-badge urgency-${urgency.toLowerCase()}`}>
       {urgency.toLowerCase()} urgency
+    </span>
+  );
+}
+
+export const roleLabels: Record<Role, string> = {
+  REPORTER: "Reporter",
+  SUPPORT_AGENT: "Support agent",
+  ADMIN: "Administrator",
+};
+
+export function RoleBadge({
+  accountRole: role,
+  compact = false,
+}: {
+  accountRole: Role;
+  compact?: boolean;
+}) {
+  const label = roleLabels[role];
+  return (
+    <span
+      className={`role-label role-${role.toLowerCase().replaceAll("_", "-")}`}
+      title={label}
+    >
+      {compact && role === "ADMIN"
+        ? "Admin"
+        : compact && role === "SUPPORT_AGENT"
+          ? "Agent"
+          : label}
     </span>
   );
 }
