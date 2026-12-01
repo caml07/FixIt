@@ -58,10 +58,17 @@ export function TicketTable({
             {tickets.map((ticket) => (
               <tr key={ticket.id} data-testid={`ticket-row-${ticket.reference}`}>
                 <td className="ticket-cell-main">
-                  <Link className="ticket-title-link" to={`/tickets/${ticket.id}`}>
-                    <span className="ticket-ref">{ticket.reference}</span>
-                    <span className="ticket-subject">{ticket.title}</span>
-                  </Link>
+                  {ticket.summaryOnly ? (
+                    <span className="ticket-title-link">
+                      <span className="ticket-ref">{ticket.reference}</span>
+                      <span className="ticket-subject">{ticket.title}</span>
+                    </span>
+                  ) : (
+                    <Link className="ticket-title-link" to={`/tickets/${ticket.id}`}>
+                      <span className="ticket-ref">{ticket.reference}</span>
+                      <span className="ticket-subject">{ticket.title}</span>
+                    </Link>
+                  )}
                 </td>
                 {showRequester ? (
                   <td>
@@ -125,9 +132,13 @@ export function TicketTable({
               <span className="ticket-ref">{ticket.reference}</span>
               <StatusBadge status={ticket.status} />
             </div>
-            <Link className="ticket-mobile-title" to={`/tickets/${ticket.id}`}>
-              {ticket.title}
-            </Link>
+            {ticket.summaryOnly ? (
+              <span className="ticket-mobile-title">{ticket.title}</span>
+            ) : (
+              <Link className="ticket-mobile-title" to={`/tickets/${ticket.id}`}>
+                {ticket.title}
+              </Link>
+            )}
             <div className="ticket-mobile-meta">
               <span>{categoryLabel(ticket.category)}</span>
               <span>{formatUpdated(ticket.updatedAt)}</span>

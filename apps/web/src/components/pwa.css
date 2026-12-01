@@ -1,0 +1,26 @@
+.pwa-status {
+  position: relative;
+  z-index: 10;
+  padding: 0.35rem 1rem;
+  background: var(--forest);
+  color: #fff;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.pwa-status p {
+  margin: 0.25rem 0;
+}
+.pwa-status summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.pwa-status button {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 0.15rem 0.5rem;
+  cursor: pointer;
+}

@@ -78,3 +78,20 @@ Set `FIXIT_CHROMIUM_PATH` to use an already-installed Chromium. `FIXIT_URL` defa
 - Admin user provisioning, notifications and any remaining non-MVP contract flows are outside this UI–Tickets gate.
 - No cloud deployment, AWS resource creation, Atlas connection or Fargate work is performed by this package.
 - `npm run e2e` refreshes the synthetic desktop/mobile captures under `.impeccable/review/`; those images are review artifacts, not production data.
+
+## Installable web app
+
+The production build includes a manifest, icons and a service worker. It caches
+the offline page and fingerprinted static assets only; API responses are not
+stored in Cache Storage. Requests and chat require a connection. The offline
+page is available after the service worker has installed successfully. Updates
+wait for the user to choose **Update now**, so they can save their work first.
+Push notifications and offline writes are not included.
+
+Run `npm run build` and then `node integration/pwa-browser.mjs` from this
+directory to exercise registration, update confirmation, offline fallback and
+the cache boundary in Chromium. Set `FIXIT_CHROMIUM_PATH` if using a locally
+installed browser.
+Installation and the full application flow still need testing on iPhone,
+Android and desktop using an accessible HTTPS deployment. The service worker
+is registered only in production builds.
