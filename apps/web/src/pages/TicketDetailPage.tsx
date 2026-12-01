@@ -89,14 +89,15 @@ function MessageBubble({
 
 function ChatConversation({ ticket, user }: { ticket: Ticket; user: User }) {
   const { expireSession } = useAuth();
-  const enabled = ticket.status !== "OPEN" && ticket.status !== "CANCELLED";
+  const enabled = ticket.status !== "OPEN";
   const canSend = ticket.status === "ASSIGNED" || ticket.status === "IN_PROGRESS";
-  const { messages, state, error, send, retry } = useChatRoom({
-    ticketId: ticket.id,
-    enabled,
-    canSend,
-    onUnauthorized: expireSession,
-  });
+  const { messages, state, error, send, retry, hasOlder, loadingOlder, loadOlder } =
+    useChatRoom({
+      ticketId: ticket.id,
+      enabled,
+      canSend,
+      onUnauthorized: expireSession,
+    });
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<unknown | null>(null);
@@ -178,6 +179,16 @@ function ChatConversation({ ticket, user }: { ticket: Ticket; user: User }) {
             aria-live="polite"
             aria-relevant="additions text"
           >
+            {hasOlder ? (
+              <button
+                className="button button-secondary"
+                type="button"
+                disabled={loadingOlder || state !== "connected" || sending}
+                onClick={() => void loadOlder()}
+              >
+                {loadingOlder ? "Loading earlier messages…" : "Load earlier messages"}
+              </button>
+            ) : null}
             {messages.length ? (
               messages.map((message) => (
                 <MessageBubble

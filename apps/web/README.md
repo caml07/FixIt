@@ -37,12 +37,17 @@ The UI now:
 - Uses real Auth session/login/password activation/logout envelopes and distinguishes an expired session (401) from an unavailable Auth service (5xx).
 - Loads role-scoped ticket lists: `mine` for reporters, `available` plus `assigned` for support agents, and `all` for administrators. It follows list cursors and does not fabricate reporter/assignee identities that the summary contract does not expose.
 - Fetches the authorized full ticket and audit timeline before rendering ticket details. The Activity rail is backed by `GET /tickets/{id}/events`, not seeded history.
-- Loads Chat history from the real messages endpoint with cursor pagination, joins the room only after assignment, and reconnects when an OPEN ticket becomes assigned. Socket.IO and HTTP Chat errors use the same recovery views; message retries retain the client idempotency key.
+- Loads Chat history from the real messages endpoint with cursor pagination, offers older messages and reconciles history on reconnect. It joins the room only after assignment; message retries retain the client idempotency key.
 - Sends a fresh session-bound CSRF token for every browser mutation. Ticket status and priority changes include `expectedVersion`; status uses the contract's `to` field.
 - Uploads evidence one file at a time with `expectedVersion`, and exposes authorized downloads. Upload UI follows the reporter/open-ticket rule and file limits.
 - Presents recovery views for 401, 403, 404, 409, 413, 415, 422, 429, 501, 502, 503 and 504. A lost/503 mutation response is treated as unconfirmed; the UI asks the user to inspect the ticket rather than retrying automatically.
 
-User administration is intentionally not represented by synthetic data in real mode yet. The `/users` route displays a clear 501 not-connected view; the preview still offers its synthetic sample-user workflow.
+In real mode, the Admin user-management screen lists accounts and uses Auth to
+create, reset, disable and reactivate Reporter and Support Agent accounts. Auth
+returns temporary passwords once; they are kept only in the current screen until
+the administrator dismisses them. Preview mode retains its synthetic workflow.
+The separate personal password-change flow belongs to the 0.6.0 contract and is
+not connected in this 0.5.0 UI baseline.
 
 ## Verification
 
@@ -75,7 +80,7 @@ Set `FIXIT_CHROMIUM_PATH` to use an already-installed Chromium. `FIXIT_URL` defa
 - The API does not expose a human-readable ticket reference. The UI derives `FX-` plus the first eight UUID characters as a stable display key; the UUID remains the authoritative identifier.
 - Ticket detail and timeline requests are independently authorized. A resource that Tickets does not expose is rendered as 404 rather than leaking whether it exists.
 - A 503/502/504 after a mutation does not imply rollback. The UI never retries a mutation automatically.
-- Admin user provisioning, notifications and any remaining non-MVP contract flows are outside this UI–Tickets gate.
+- Notifications and any remaining non-MVP contract flows are outside this UI–Tickets gate.
 - No cloud deployment, AWS resource creation, Atlas connection or Fargate work is performed by this package.
 - `npm run e2e` refreshes the synthetic desktop/mobile captures under `.impeccable/review/`; those images are review artifacts, not production data.
 
