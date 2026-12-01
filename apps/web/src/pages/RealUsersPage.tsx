@@ -23,8 +23,9 @@ const actionLabels = {
   "reset-password": "Reset password",
   disable: "Disable",
   reactivate: "Reactivate",
+  "change-role": "Change role",
 };
-type Confirmation = { account: Account; action: AccountAction };
+type Confirmation = { account: Account; action: AccountAction | "change-role" };
 
 export function RealUsersPage() {
   const { expireSession } = useAuth();
@@ -108,9 +109,18 @@ export function RealUsersPage() {
     setBusy(true);
     setActionError(null);
     try {
-      const result = await adminApi.change(account.userId, action);
-      if (result?.temporaryPassword)
-        setIssued({ email: account.email, value: result.temporaryPassword });
+      if (action === "change-role") {
+        if (account.role === "ADMIN") return;
+        await adminApi.changeRole(
+          account.userId,
+          account.role,
+          account.role === "REPORTER" ? "SUPPORT_AGENT" : "REPORTER",
+        );
+      } else {
+        const result = await adminApi.change(account.userId, action);
+        if (result?.temporaryPassword)
+          setIssued({ email: account.email, value: result.temporaryPassword });
+      }
       setConfirmation(null);
       showToast("Account updated.", "success");
       await refresh();
@@ -246,9 +256,11 @@ export function RealUsersPage() {
                 {actionLabels[confirmation.action]} — {confirmation.account.displayName}
               </h2>
               <p>
-                {confirmation.action === "disable"
-                  ? "This revokes active sessions and prevents sign-in."
-                  : "This issues a new temporary password and revokes existing sessions."}
+                {confirmation.action === "change-role"
+                  ? `Change ${roleLabels[confirmation.account.role]} to ${confirmation.account.role === "REPORTER" ? "Support agent" : "Reporter"}. This signs the user out of all devices. Active assigned tickets must be reassigned first.`
+                  : confirmation.action === "disable"
+                    ? "This revokes active sessions and prevents sign-in."
+                    : "This issues a new temporary password and revokes existing sessions."}
               </p>
             </div>
           </div>
@@ -357,7 +369,7 @@ export function RealUsersPage() {
                         ) : (
                           (user.accountStatus === "DISABLED"
                             ? (["reactivate"] as const)
-                            : (["reset-password", "disable"] as const)
+                            : (["change-role", "reset-password", "disable"] as const)
                           ).map((action) => (
                             <button
                               key={action}

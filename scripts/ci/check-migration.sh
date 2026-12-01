@@ -6,6 +6,8 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 INITIAL_SQL="$ROOT/docs/database/migrations/20261115000100_initial/migration.sql"
 DELTA_SQL="$ROOT/docs/database/migrations/20261126000100_ticket_intake_and_evidence/migration.sql"
 PASSWORD_SQL="$ROOT/docs/database/migrations/20261129000100_personal_password_change/migration.sql"
+ROLE_SQL="$ROOT/docs/database/migrations/20261201000100_admin_role_change/migration.sql"
+test -f "$ROLE_SQL"
 test -f "$INITIAL_SQL" || { echo "Missing migration: $INITIAL_SQL" >&2; exit 1; }
 test -f "$DELTA_SQL" || { echo "Missing migration: $DELTA_SQL" >&2; exit 1; }
 test -f "$PASSWORD_SQL" || { echo "Missing migration: $PASSWORD_SQL" >&2; exit 1; }
@@ -63,6 +65,14 @@ read_query "INSERT INTO auth.account_audit (subject_user_id, actor_user_id, acti
 if read_query "INSERT INTO auth.account_audit (subject_user_id, action) VALUES ('$reporter_id', 'INVALID_ACTION')" >/dev/null 2>&1; then
   echo "Unknown audit action unexpectedly accepted" >&2; exit 1
 fi
+
+"$ENGINE" exec -i "$NAME" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres < "$ROLE_SQL"
+"$ENGINE" exec -i "$NAME" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres < "$ROOT/ops/postgres/runtime-roles.sql"
+admin_id=$(read_query "INSERT INTO auth.users (email, display_name, role, account_status, password_hash) VALUES ('admin@example.test', 'Admin', 'ADMIN', 'ACTIVE', 'synthetic-hash') RETURNING id")
+[ "$(read_query "SET ROLE fixit_auth_runtime; SELECT auth.change_account_role('$admin_id','$agent_id','SUPPORT_AGENT','REPORTER')")" = ACTIVE_ASSIGNMENTS ]
+[ "$(read_query "SELECT role FROM auth.users WHERE id='$agent_id'")" = SUPPORT_AGENT ]
+[ "$(read_query "SELECT has_function_privilege('fixit_tickets_runtime','auth.change_account_role(uuid,uuid,text,text)','EXECUTE')")" = f ]
+[ "$(read_query "SELECT has_column_privilege('fixit_auth_runtime','auth.users','role','UPDATE')")" = f ]
 
 tables=$(read_query "SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('auth','tickets') AND table_type='BASE TABLE'")
 fks=$(read_query "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname IN ('auth','tickets') AND c.contype='f'")

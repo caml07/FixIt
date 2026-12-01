@@ -73,3 +73,23 @@ it("handles a disable response with no content and does not suppress access deni
     status: 403,
   });
 });
+
+it("changes only a non-admin role with expected role and fresh CSRF", async () => {
+  const csrf = crypto.randomUUID();
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(envelope({ csrfToken: csrf }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(
+    adminApi.changeRole("id-1", "REPORTER", "SUPPORT_AGENT"),
+  ).resolves.toBeUndefined();
+  expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/admin/users/id-1/role");
+  expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body)).toEqual({
+    expectedRole: "REPORTER",
+    role: "SUPPORT_AGENT",
+  });
+  expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("X-CSRF-Token")).toBe(
+    csrf,
+  );
+});

@@ -43,6 +43,10 @@ const createInput = z.strictObject({
   displayName: z.string().trim().min(1).max(120),
   role: z.enum(["REPORTER", "SUPPORT_AGENT"]),
 });
+const roleChangeInput = z.strictObject({
+  expectedRole: z.enum(["REPORTER", "SUPPORT_AGENT"]),
+  role: z.enum(["REPORTER", "SUPPORT_AGENT"]),
+});
 const introspectInput = z.strictObject({
   sessionToken: z.string().min(1).max(256),
   csrfToken: z.string().max(256).optional(),
@@ -245,7 +249,7 @@ export function createAuthApp(options: Options) {
       const current = await tx.user.findUnique({ where: { id: user.id } });
       if (responseClosed(res)) return false;
       if (!current || current.passwordHash !== user.passwordHash ||
-        current.accountStatus !== user.accountStatus ||
+        current.accountStatus !== user.accountStatus || current.role !== user.role ||
         (limited && (!current.temporaryExpiresAt || current.temporaryExpiresAt.getTime() <= Date.now()))) {
         return false;
       }
@@ -399,6 +403,30 @@ export function createAuthApp(options: Options) {
     } catch (error) {
       if (isKnownUniqueError(error)) return sendError(res, 409, "DUPLICATE_EMAIL", "Cuenta ya registrada.");
       throw error;
+    }
+  });
+
+  app.post("/api/v1/admin/users/:userId/role", async (req, res) => {
+    const session = await admin(req, res);
+    if (!session || !mutatingRequest(req, res, session)) return;
+    const id = targetId(req, res);
+    if (!id) return;
+    const parsed = roleChangeInput.safeParse(req.body);
+    if (!parsed.success) return sendError(res, 422, "INVALID_INPUT", "Invalid role change.");
+    const result = await database.$queryRaw<{ outcome: string }[]>`
+      SELECT auth.change_account_role(${session.user.id}::uuid, ${id}::uuid,
+        ${parsed.data.expectedRole}::text, ${parsed.data.role}::text) AS outcome
+    `;
+    if (responseClosed(res)) return;
+    switch (result[0]?.outcome) {
+      case "OK": return res.status(204).end();
+      case "NOT_FOUND": return sendError(res, 404, "NOT_FOUND", "Account not found.");
+      case "FORBIDDEN": return sendError(res, 403, "FORBIDDEN", "Administrator accounts are protected.");
+      case "INVALID_INPUT": return sendError(res, 422, "INVALID_INPUT", "Invalid role change.");
+      case "DISABLED": return sendError(res, 409, "DISABLED", "Reactivate this account first.");
+      case "STATE_CHANGED": return sendError(res, 409, "STATE_CHANGED", "The role changed. Refresh the account list.");
+      case "ACTIVE_ASSIGNMENTS": return sendError(res, 409, "ACTIVE_ASSIGNMENTS", "Reassign this agent's active tickets before changing their role.");
+      default: return sendError(res, 503, "SERVICE_UNAVAILABLE", "The role change could not be confirmed.");
     }
   });
 

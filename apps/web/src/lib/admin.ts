@@ -48,6 +48,21 @@ export const adminApi = {
     );
     return { user: normalize(data.user), temporaryPassword: data.temporaryPassword };
   },
+  async changeRole(
+    userId: string,
+    expectedRole: Exclude<Role, "ADMIN">,
+    role: Exclude<Role, "ADMIN">,
+  ) {
+    return apiRequest<void>(
+      `${path}/${encodeURIComponent(userId)}/role`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expectedRole, role }),
+      },
+      { csrf: true },
+    );
+  },
   async change(userId: string, action: AccountAction) {
     return apiRequest<{ temporaryPassword?: string } | undefined>(
       `${path}/${encodeURIComponent(userId)}/${action}`,

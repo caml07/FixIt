@@ -383,6 +383,29 @@ test("G4 Auth: real PostgreSQL sessions, CSRF, Admin lifecycle and revocation", 
       cookie: fullAfterReactivation.cookie,
     })).response.status, 401);
 
+    const rolePath = `/api/v1/admin/users/${teacherId}/role`;
+    const roleLogin = await login(teacherEmail, nextPassword);
+    const roleCsrf = await csrf(roleLogin.cookie);
+    const changeRole = (body, opts = {}) => request(rolePath, {
+      method: "POST", cookie: adminCookie, csrf: adminCsrf, body, ...opts,
+    });
+    const promote = { expectedRole: "REPORTER", role: "SUPPORT_AGENT" };
+    assert.equal((await changeRole(promote, { cookie: roleLogin.cookie, csrf: roleCsrf })).response.status, 403);
+    assert.equal((await changeRole(promote, { csrf: "invalid" })).response.status, 403);
+    assert.equal((await changeRole({ ...promote, role: "ADMIN" })).response.status, 422);
+    assert.equal((await request(`/api/v1/admin/users/${admin.id}/role`, { method: "POST", cookie: adminCookie, csrf: adminCsrf, body: promote })).response.status, 403);
+    assert.equal((await changeRole(promote)).response.status, 204);
+    assert.equal((await request("/api/v1/auth/me", { cookie: roleLogin.cookie })).response.status, 401);
+    assert.equal((await changeRole(promote)).response.status, 409);
+    const promoted = await login(teacherEmail, nextPassword);
+    assert.equal(promoted.data.data.user.role, "SUPPORT_AGENT");
+    assert.equal((await changeRole({ expectedRole: "SUPPORT_AGENT", role: "REPORTER" })).response.status, 204);
+    assert.equal((await request("/api/v1/auth/me", { cookie: promoted.cookie })).response.status, 401);
+    assert.equal((await login(teacherEmail, nextPassword)).data.data.user.role, "REPORTER");
+    assert.equal(await db.accountAudit.count({ where: { subjectUserId: teacherId, action: "ROLE_CHANGED" } }), 2);
+    assert.equal((await changeRole({ expectedRole: "REPORTER", role: "REPORTER" })).response.status, 204);
+    assert.equal(await db.accountAudit.count({ where: { subjectUserId: teacherId, action: "ROLE_CHANGED" } }), 2);
+
     const events = await db.accountAudit.findMany({ where: { subjectUserId: teacherId } });
     for (const action of ["CREATED", "PASSWORD_ACTIVATED", "DISABLED", "REACTIVATED"]) {
       assert(events.some((event) => event.action === action), action);
