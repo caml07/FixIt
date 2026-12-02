@@ -152,11 +152,28 @@ managed-policy attachments or permission boundaries. S3 puts and deletions
 outside the declared bucket settings, and deletion of retained S3 and log
 resources, remain excluded.
 
-The schemas also list Cloud Map `ListServices` in create and log-policy
-discovery calls in log group read. Their paths under the deployed provider
-versions remain unverified. If either is denied, capture the action, ARN, and
-handler phase from the stack event before changing policy. Registry action
-lists and offline lint cannot prove live authorization.
+Cloud Map checks `TagResource` against an ARN ending in `*/*` before a
+namespace ID exists. The grant covers only tagging in this demo's account
+and region, requires the exact requested deployment tag, and allows only
+the declared project and deployment keys plus CloudFormation system tags.
+Namespace creation retains its private DNS and foundation VPC restrictions.
+Service creation requires a demo-owned namespace and the deployment tag on
+the new service. `GetOperation` retains its namespace and service scope so
+CloudFormation can poll before tags are visible. Other resource reads and
+lifecycle writes retain their existing scopes. Service-attribute writes and
+instance registration are outside the CloudFormation resources declared
+here. Cloud Map's provider delete handler removes the namespace without an
+execution-role grant to delete arbitrary Route 53 hosted zones.
+
+The audit also covers the Cloud Map list and tag lookups, load-balancer
+capacity reservation reads, and log-policy discovery reads required by the
+provider schemas. Where the service has no resource-level scope, these
+actions are read-only and limited to `us-east-1`. The data-protection lookup
+uses the demo log-group scope. The remaining schema read exceptions are
+`s3:GetBucketDefaultStorageClass`, which offline IAM lint rejects, and
+`kms:Decrypt` for a customer-managed state machine key. This template uses
+Step Functions' default encryption. Offline lint and the registry audit
+leave live authorization and provider-version differences unverified.
 
 The password blocklist is an approved UTF-8 text file, one candidate per
 line, at most 65,536 bytes. Include at least one entry with 15 or more
@@ -313,7 +330,11 @@ python3 -B infra/cloud/demo.py --account "$EXPECTED_AWS_ACCOUNT_ID" deploy \
 
 ### Recover from a rejected network parameter
 
-Inspect only the network stack after a `VpcCidr` validation failure:
+Inspect only the network stack after a `VpcCidr` validation failure or an
+initial network rollback. For a Cloud Map tag denial, pull the corrected
+commit and apply the IAM update above before deleting the failed record.
+The update preview should show `discovery`, `ingress`, and `data` if the
+live role was on the preceding policy version.
 
 ```sh
 aws cloudformation describe-stacks --stack-name fixit-demo-network --region us-east-1 \

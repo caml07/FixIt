@@ -108,8 +108,13 @@ def make_policies(foundation):
     add("discovery", "servicediscovery", "CreateService", namespace, OWNED)
     add("discovery", "servicediscovery", "CreateService", service, request_tag)
     add("discovery", "servicediscovery", "GetService GetServiceAttributes UpdateService DeleteService", service, OWNED)
-    add("discovery", "servicediscovery", "TagResource", [namespace, service], request_tag)
-    add("discovery", "servicediscovery", "ListTagsForResource TagResource UntagResource", [namespace, service], OWNED)
+    # Create-time dependent tagging is authorized against */* before Cloud Map assigns an ID.
+    add("discovery", "servicediscovery", "TagResource", arn("servicediscovery", "*/*"), {
+        **request_tag, "ForAllValues:StringLike": {"aws:TagKeys": ["Deployment", "Project", "aws:cloudformation:*"]},
+    })
+    add("discovery", "servicediscovery", "TagResource UntagResource", [namespace, service], OWNED)
+    # Cloud Map does not expose resource-level scoping for these provider lookups.
+    add("discovery", "servicediscovery", "ListServices ListTagsForResource", condition=region_only)
     add("discovery", "route53", "CreateHostedZone", "*", {
         "ForAllValues:StringEquals": {"route53:VPCs": f"VPCId={vpc},VPCRegion={REGION}"},
         "Null": {"route53:VPCs": "false"},
@@ -130,7 +135,7 @@ def make_policies(foundation):
                       f"listener-rule/app/{alb}/*/*/*", f"targetgroup/{target}/*")]
     add("ingress", "elasticloadbalancing", "DescribeLoadBalancers DescribeListeners DescribeRules "
         "DescribeTargetGroups DescribeTags DescribeLoadBalancerAttributes DescribeListenerAttributes "
-        "DescribeTargetGroupAttributes DescribeTargetHealth", condition=region_only)
+        "DescribeTargetGroupAttributes DescribeTargetHealth DescribeCapacityReservation", condition=region_only)
     add("ingress", "elasticloadbalancing", "CreateLoadBalancer DeleteLoadBalancer ModifyLoadBalancerAttributes "
         "SetSubnets SetSecurityGroups SetIpAddressType CreateListener", alb_resources[0])
     add("ingress", "elasticloadbalancing", "DeleteListener ModifyListener ModifyListenerAttributes CreateRule",
@@ -245,7 +250,8 @@ def make_policies(foundation):
     logs = [arn("logs", "log-group:/fixit/demo/*"), arn("logs", "log-group:/aws/rds/instance/fixit-demo-postgres/postgresql")]
     add("data", "logs", "CreateLogGroup PutRetentionPolicy DeleteRetentionPolicy ListTagsForResource "
         "TagResource UntagResource", logs)
-    add("data", "logs", "DescribeLogGroups", "*", region_only)
+    add("data", "logs", "GetDataProtectionPolicy", logs)
+    add("data", "logs", "DescribeLogGroups DescribeIndexPolicies DescribeResourcePolicies", "*", region_only)
     add("data", "cloudwatch", "DescribeAlarms", "*", region_only)
     add("data", "cloudwatch", "PutMetricAlarm DeleteAlarms ListTagsForResource TagResource UntagResource",
         [arn("cloudwatch", f'alarm:{r["Properties"]["AlarmName"]}') for r in

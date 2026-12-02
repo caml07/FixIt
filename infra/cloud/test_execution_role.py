@@ -135,6 +135,44 @@ class RoleTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Invalid foundation output"):
             role.make_policies(FOUNDATION | {"VpcId": "vpc-*"})
 
+    def test_cloud_map_can_tag_before_a_resource_id_exists(self):
+        prefix = "arn:aws:servicediscovery:us-east-1:322405786227:"
+        grant, = (s for s in self.grants("servicediscovery:TagResource") if s["Resource"] == prefix + "*/*")
+        self.assertEqual(grant["Action"], ["servicediscovery:TagResource"])
+        conditions = grant["Condition"]
+        self.assertEqual(conditions["StringEquals"], {
+            "aws:RequestTag/Deployment": role.TAG, "aws:RequestedRegion": "us-east-1",
+        })
+        keys = conditions["ForAllValues:StringLike"]["aws:TagKeys"]
+        self.assertCountEqual(keys, ["Deployment", "Project", "aws:cloudformation:*"])
+        self.assertTrue(fnmatchcase(prefix + "*/*", grant["Resource"]))
+        self.assertFalse(fnmatchcase(prefix.replace("322405786227", "000000000000") + "*/*", grant["Resource"]))
+        self.assertFalse(fnmatchcase(prefix.replace("us-east-1", "us-west-2") + "*/*", grant["Resource"]))
+
+        for key in ("network", "services"):
+            for resource in role.template(key)["Resources"].values():
+                if resource["Type"].startswith("AWS::ServiceDiscovery::"):
+                    tags = {tag["Key"]: tag["Value"] for tag in resource["Properties"]["Tags"]}
+                    self.assertEqual(tags["Deployment"], role.TAG)
+                    self.assertTrue(all(any(fnmatchcase(tag, k) for k in keys) for tag in tags))
+
+    def test_provider_reads_do_not_expand_mutation_scope(self):
+        for action in ("servicediscovery:ListServices", "servicediscovery:ListTagsForResource",
+                       "elasticloadbalancing:DescribeCapacityReservation", "logs:DescribeIndexPolicies",
+                       "logs:DescribeResourcePolicies"):
+            statement, = self.grants(action)
+            self.assertEqual(statement["Resource"], "*")
+            self.assertEqual(statement["Condition"], {"StringEquals": {"aws:RequestedRegion": "us-east-1"}})
+        logs, = self.grants("logs:GetDataProtectionPolicy")
+        self.assertTrue(all(arn.startswith("arn:aws:logs:us-east-1:322405786227:log-group:")
+                            for arn in logs["Resource"]))
+        for action in ("servicediscovery:DeleteNamespace", "servicediscovery:UpdatePrivateDnsNamespace",
+                       "servicediscovery:DeleteService", "servicediscovery:UpdateService",
+                       "servicediscovery:UntagResource"):
+            statement, = self.grants(action)
+            self.assertEqual(statement["Condition"], role.OWNED)
+            self.assertNotIn(statement["Resource"], ("*", "arn:aws:servicediscovery:us-east-1:322405786227:*/*"))
+
     def test_provision_only_attaches_rendered_policies(self):
         attached = {role.policy_arn(k) for k in self.policies}
         def aws(service, command, *args):
@@ -157,7 +195,7 @@ class RoleTests(unittest.TestCase):
         identifiers = {role.policy_arn(k): k for k in self.policies}
         defaults = dict.fromkeys(identifiers, "v1")
         documents = {arn: self.policies[k] for arn, k in identifiers.items()}
-        changed = {role.policy_arn("iam"), role.policy_arn("runtime")}
+        changed = {role.policy_arn(k) for k in ("discovery", "ingress", "data")}
         for arn in changed:
             documents[arn] = {"Version": "2012-10-17", "Statement": []}
         writes = []
