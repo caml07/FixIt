@@ -130,7 +130,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-auth-execution-role"
       }
     },
     "TicketsExecutionRole": {
@@ -190,7 +192,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-tickets-execution-role"
       }
     },
     "ChatExecutionRole": {
@@ -250,7 +254,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-chat-execution-role"
       }
     },
     "EdgeExecutionRole": {
@@ -303,7 +309,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-edge-execution-role"
       }
     },
     "MigrationExecutionRole": {
@@ -363,7 +371,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-migration-execution-role"
       }
     },
     "DbBootstrapExecutionRole": {
@@ -423,7 +433,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-db-bootstrap-execution-role"
       }
     },
     "DbSetPasswordsExecutionRole": {
@@ -494,7 +506,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-db-set-passwords-execution-role"
       }
     },
     "DbApplyGrantsExecutionRole": {
@@ -554,7 +568,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-db-apply-grants-execution-role"
       }
     },
     "AuthTaskRole": {
@@ -571,7 +587,9 @@
               "Action": "sts:AssumeRole"
             }
           ]
-        }
+        },
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-auth-task-role"
       }
     },
     "TicketsTaskRole": {
@@ -609,7 +627,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-tickets-task-role"
       }
     },
     "ChatTaskRole": {
@@ -626,7 +646,9 @@
               "Action": "sts:AssumeRole"
             }
           ]
-        }
+        },
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-chat-task-role"
       }
     },
     "EdgeTaskRole": {
@@ -643,7 +665,9 @@
               "Action": "sts:AssumeRole"
             }
           ]
-        }
+        },
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-edge-task-role"
       }
     },
     "MigrationTaskRole": {
@@ -660,7 +684,9 @@
               "Action": "sts:AssumeRole"
             }
           ]
-        }
+        },
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-migration-task-role"
       }
     },
     "MongoExecutionRole": {
@@ -720,7 +746,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-mongo-execution-role"
       }
     },
     "MongoTaskRole": {
@@ -737,7 +765,9 @@
               "Action": "sts:AssumeRole"
             }
           ]
-        }
+        },
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-mongo-task-role"
       }
     },
     "NatsExecutionRole": {
@@ -811,7 +841,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-nats-execution-role"
       }
     },
     "TicketsNatsSecretPolicy": {
@@ -932,7 +964,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-demo-admin-execution-role"
       }
     }
   },

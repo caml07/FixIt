@@ -5,6 +5,7 @@
     "AttachmentsBucket": {
       "Type": "AWS::S3::Bucket", "DeletionPolicy": "Retain", "UpdateReplacePolicy": "Retain",
       "Properties": {
+        "BucketName": { "Fn::Sub": "fixit-demo-attachments-${AWS::AccountId}-${AWS::Region}" },
         "VersioningConfiguration": { "Status": "Enabled" },
         "PublicAccessBlockConfiguration": { "BlockPublicAcls": true, "BlockPublicPolicy": true, "IgnorePublicAcls": true, "RestrictPublicBuckets": true },
         "BucketEncryption": { "ServerSideEncryptionConfiguration": [{ "ServerSideEncryptionByDefault": { "SSEAlgorithm": "AES256" } }] },

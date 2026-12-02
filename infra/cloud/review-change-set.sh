@@ -19,7 +19,7 @@ read -r -p "Type REVIEW-$stack to create the change set: " answer
 [[ "$answer" == "REVIEW-$stack" ]] || { echo "Confirmation mismatch." >&2; exit 2; }
 aws cloudformation create-change-set --stack-name "$stack" --change-set-name "$changeset" \
   --change-set-type "$change_type" --template-body "file://$template" --parameters "file://$parameters" \
-  --capabilities CAPABILITY_IAM --region "$AWS_REGION"
+  --capabilities CAPABILITY_NAMED_IAM --region "$AWS_REGION"
 aws cloudformation wait change-set-create-complete --stack-name "$stack" --change-set-name "$changeset" --region "$AWS_REGION"
 aws cloudformation describe-change-set --stack-name "$stack" --change-set-name "$changeset" --region "$AWS_REGION"
 echo "STOP: inspect every change. This script does not call execute-change-set."

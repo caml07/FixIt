@@ -97,7 +97,8 @@
             "Key": "Purpose",
             "Value": "TemporaryDemo"
           }
-        ]
+        ],
+        "Name": "fixit-demo-alb"
       }
     },
     "CloudFrontOriginRule": {
@@ -244,6 +245,10 @@
           {
             "Key": "Purpose",
             "Value": "TemporaryDemo"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       },

@@ -81,7 +81,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/states/",
+        "RoleName": "fixit-demo-teardown-role"
       }
     },
     "TeardownMachine": {
@@ -511,7 +513,9 @@
               ]
             }
           }
-        ]
+        ],
+        "Path": "/fixit-demo/scheduler/",
+        "RoleName": "fixit-demo-schedule-role"
       }
     },
     "Expiry": {

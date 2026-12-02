@@ -47,6 +47,10 @@
           {
             "Key": "Purpose",
             "Value": "TemporaryDemo"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -56,7 +60,13 @@
       "Properties": {
         "VpcId": {
           "Ref": "VpcId"
-        }
+        },
+        "Tags": [
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
+          }
+        ]
       }
     },
     "PublicBInternetRoute": {
@@ -94,6 +104,10 @@
           {
             "Key": "Purpose",
             "Value": "TemporaryDemo"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -119,6 +133,10 @@
           {
             "Key": "Purpose",
             "Value": "TemporaryDemo"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -153,6 +171,10 @@
           {
             "Key": "Project",
             "Value": "FixIt"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -181,6 +203,10 @@
           {
             "Key": "Project",
             "Value": "FixIt"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -205,6 +231,10 @@
           {
             "Key": "Project",
             "Value": "FixIt"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -228,6 +258,10 @@
           {
             "Key": "Project",
             "Value": "FixIt"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -251,6 +285,10 @@
           {
             "Key": "Project",
             "Value": "FixIt"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -274,6 +312,10 @@
           {
             "Key": "Project",
             "Value": "FixIt"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -298,6 +340,10 @@
           {
             "Key": "Project",
             "Value": "FixIt"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -325,6 +371,10 @@
           {
             "Key": "Purpose",
             "Value": "TemporaryDemoMigration"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -979,6 +1029,10 @@
           {
             "Key": "Purpose",
             "Value": "TemporaryDemo"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }
@@ -1076,6 +1130,10 @@
           {
             "Key": "Purpose",
             "Value": "TemporaryDemo"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
           }
         ]
       }

@@ -90,7 +90,7 @@ def deploy(key, args, values):
     command = [
         "aws", "cloudformation", "deploy", "--region", "us-east-1", "--no-cli-pager",
         "--stack-name", stack_name(key), "--template-file", str(template),
-        "--role-arn", args.cfn_role, "--capabilities", "CAPABILITY_IAM",
+        "--role-arn", args.cfn_role, "--capabilities", "CAPABILITY_NAMED_IAM",
         "--no-fail-on-empty-changeset", "--tags", "Project=FixIt", f"Deployment={TAG}",
     ]
     if pairs:

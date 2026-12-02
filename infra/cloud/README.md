@@ -39,30 +39,72 @@ Start manual teardown as soon as the team has captured its evidence.
   Verify that PostgreSQL 17.12 or an explicitly reviewed PostgreSQL 17 minor
   is orderable for `db.t4g.micro`.
 
-The execution role must trust `cloudformation.amazonaws.com`. The exact
-regional provider action inventory comes from
-`python3 -B infra/cloud/role-permissions.py` in CloudShell. Review create,
-read, update, delete and tagging permissions for every listed resource.
-Use the specific foundation VPC, app route table, subnet and ECS cluster
-where supported. Public Route 53 record changes and ACM certificate actions
-are no longer required. Keep any private DNS permissions that the Cloud Map
-provider lists for the VPC namespace. Scope dynamic reference
-`secretsmanager:GetSecretValue` to
-`arn:aws:secretsmanager:us-east-1:<account>:secret:fixit/demo/cloudfront-origin-token-*`.
-Limit `iam:PassRole` to this deployment's task and automation roles with
-`iam:PassedToService` set to the corresponding ECS Tasks, Step Functions,
-or Scheduler service. Restrict any required `iam:CreateServiceLinkedRole`
-to the AWS service names from the provider report. Some create or describe
-actions lack resource-level scoping. Review those separately and apply
-region, account and request-tag conditions where the service supports them.
-The operator, separately, needs `iam:PassRole` for this one CloudFormation
-role and for the specific one-shot task roles passed to ECS.
+## Prepare the execution role and blocklist
+
+The execution role helper is pinned to account `322405786227` and region
+`us-east-1`. It uses the existing `fixit-foundation` outputs to scope the
+VPC, app route table, NAT subnet, and ECS cluster. The reviewed role trusts
+only CloudFormation. Its seven customer-managed policies name the child
+roles and scope `iam:PassRole` by destination service. Service-linked role
+creation is limited to ECS, Elastic Load Balancing, and RDS. Secrets Manager
+access covers the template's named secrets and RDS-managed secret creation.
+The S3 grants cover configuration of the demo attachments bucket only.
+
+The policy intentionally omits registry capabilities for template features
+such as public DNS, imported or replicated secrets, database replicas, and
+S3 object deletion. Cloud Map still needs private DNS. A few discovery and
+create APIs have no resource ARN, and several resources receive IDs only
+after creation. Review the wildcard resources, tags, and region conditions
+in the rendered policy before provisioning. CloudFormation operators who
+can update these stacks can use their associated service role. Limit stack
+writes to authorized operators and reviewed templates.
+
+Preview commands use read-only AWS APIs to get the exact foundation IDs and
+the provider action inventory. The role render and its tests run offline.
+
+```sh
+cd /tmp/FixIt
+export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=""
+aws sts get-caller-identity --query Account --output text
+aws cloudformation describe-stacks --stack-name fixit-foundation \
+  --query 'Stacks[0].Outputs' --output json > /tmp/fixit-foundation-outputs.json
+python3 -B infra/cloud/role-permissions.py > /tmp/fixit-provider-actions.json
+python3 -B infra/cloud/execution-role.py render --foundation /tmp/fixit-foundation-outputs.json \
+  > /tmp/fixit-execution-policies.json
+python3 -B infra/cloud/test_execution_role.py
+```
+
+After IAM approval, an operator who can create the dedicated role and its
+customer-managed policies can run:
+
+```sh
+python3 -B infra/cloud/execution-role.py provision
+export EXPECTED_AWS_ACCOUNT_ID=322405786227
+export FIXIT_CFN_ROLE_ARN=arn:aws:iam::322405786227:role/fixit-demo-cfn-execution
+```
+
+The deploy operator separately needs `iam:PassRole` for this role with
+`iam:PassedToService` set to `cloudformation.amazonaws.com`, and for the
+one-shot ECS task roles with `ecs-tasks.amazonaws.com`. Existing roles or
+policies with unexpected content are left for manual review. The stack
+uses named child roles and requires `CAPABILITY_NAMED_IAM`.
 
 The password blocklist is an approved UTF-8 text file, one candidate per
 line, at most 65,536 bytes. Include at least one entry with 15 or more
 Unicode characters and at most 1,024 UTF-8 bytes after normalization.
 Keep the file outside Git and never use real passwords as demonstration
 inputs. Auth loads the file contents from its scoped Secrets Manager entry.
+
+```sh
+umask 077
+FIXIT_INPUTS="$(mktemp -d /tmp/fixit-demo-inputs.XXXXXXXX)"
+export FIXIT_APPROVED_BLOCKLIST="$FIXIT_INPUTS/password-blocklist.txt"
+printf '%s\n' 'synthetic demo blocked phrase' 'example only never a password' \
+  > "$FIXIT_APPROVED_BLOCKLIST"
+PYTHONPATH=infra/cloud python3 -B -c \
+  'from pathlib import Path; import sys; from demo import blocklist_file; blocklist_file(Path(sys.argv[1]))' \
+  "$FIXIT_APPROVED_BLOCKLIST"
+```
 
 ## Clone and validate in CloudShell
 
@@ -201,6 +243,16 @@ issue. Confirm the RDS snapshot and S3 evidence are present. Once the
 execution and evidence are verified, delete the `fixit-demo-expiry` stack
 separately to remove the schedule and automation roles. Leave retained
 objects and backups for separate approval.
+
+After verifying teardown and deleting the expiry stack, remove the
+execution role and the policies owned by this workflow:
+
+```sh
+python3 -B infra/cloud/execution-role.py remove --confirm-teardown
+```
+
+The command checks all ten stack names before any IAM deletion. It leaves
+the service-linked roles, foundation, evidence and retained data intact.
 
 ## Cost estimate
 

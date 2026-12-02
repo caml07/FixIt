@@ -91,7 +91,13 @@
         },
         "HealthCheckCustomConfig": {
           "FailureThreshold": 1
-        }
+        },
+        "Tags": [
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
+          }
+        ]
       }
     },
     "TicketsDiscovery": {
@@ -112,7 +118,13 @@
         },
         "HealthCheckCustomConfig": {
           "FailureThreshold": 1
-        }
+        },
+        "Tags": [
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
+          }
+        ]
       }
     },
     "ChatDiscovery": {
@@ -133,7 +145,13 @@
         },
         "HealthCheckCustomConfig": {
           "FailureThreshold": 1
-        }
+        },
+        "Tags": [
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
+          }
+        ]
       }
     },
     "EdgeDiscovery": {
@@ -154,7 +172,13 @@
         },
         "HealthCheckCustomConfig": {
           "FailureThreshold": 1
-        }
+        },
+        "Tags": [
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
+          }
+        ]
       }
     },
     "AuthService": {
@@ -417,7 +441,13 @@
         },
         "HealthCheckCustomConfig": {
           "FailureThreshold": 1
-        }
+        },
+        "Tags": [
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
+          }
+        ]
       }
     },
     "MongoService": {
@@ -496,7 +526,13 @@
         },
         "HealthCheckCustomConfig": {
           "FailureThreshold": 1
-        }
+        },
+        "Tags": [
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
+          }
+        ]
       }
     },
     "NatsService": {

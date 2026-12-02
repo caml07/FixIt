@@ -45,7 +45,8 @@
             "Key": "Purpose",
             "Value": "TemporaryDemo"
           }
-        ]
+        ],
+        "DBSubnetGroupName": "fixit-demo-postgres-subnets"
       }
     },
     "Database": {
@@ -113,7 +114,8 @@
         "Family": "postgres17",
         "Parameters": {
           "rds.force_ssl": "1"
-        }
+        },
+        "DBParameterGroupName": "fixit-demo-postgres-tls"
       }
     },
     "DatabaseLogs": {
