@@ -1,0 +1,54 @@
+name: Publish FixIt demo release
+
+on:
+  workflow_dispatch:
+  # Explicit opt-in while this file lives only on the demo branch.
+  push:
+    branches: [cloud/temporary-fargate-demo]
+
+permissions: {}
+
+concurrency:
+  group: fixit-demo-release-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'caml07/FixIt' && github.ref == 'refs/heads/cloud/temporary-fargate-demo' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[fixit-cloud-publish]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      EXPECTED_AWS_ACCOUNT_ID: '322405786227'
+      AWS_REGION: us-east-1
+      AWS_PAGER: ''
+      FOUNDATION_STACK: fixit-foundation
+      FIXIT_RELEASE: 8956adb2a33b503dca4056ed432c1d6abe497243
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.FIXIT_RELEASE }}
+          path: release-source
+          persist-credentials: false
+      - name: Verify the build checkout
+        working-directory: release-source
+        run: |
+          test "$(git rev-parse HEAD)" = "$FIXIT_RELEASE"
+          git switch -c cloud/temporary-fargate-demo
+          test -z "$(git status --porcelain)"
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::322405786227:role/fixit-demo-github-publisher
+          role-session-name: fixit-publish-${{ github.run_id }}
+          role-duration-seconds: 3600
+          allowed-account-ids: '322405786227'
+      - name: Publish missing images and archive the pinned React build
+        working-directory: release-source
+        run: |
+          printf '%s\n' "$EXPECTED_AWS_ACCOUNT_ID" | bash "$GITHUB_WORKSPACE/infra/cloud/publish-images.sh" --publish

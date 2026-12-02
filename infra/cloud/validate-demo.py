@@ -211,7 +211,7 @@ def template_checks():
           "Attachment evidence would be lost")
 
 
-def wiring_check():
+def wiring_check(published_release=None):
     events = []
     base = {key: "test-" + key for key in (
         "VpcId", "PublicSubnetId", "AppSubnetId", "AppRouteTableId", "DataSubnetAId", "DataSubnetBId",
@@ -233,11 +233,12 @@ def wiring_check():
                   "Task definitions must use the generated HTTPS viewer origin")
         return result
 
-    args = SimpleNamespace(pg_version="17.12", blocklist=None)
-    with patch.multiple(demo, validate_local=lambda: None, check_window=lambda: None,
+    args = SimpleNamespace(pg_version="17.12", blocklist=None, published_release=published_release)
+    with (patch.multiple(demo, validate_local=lambda **_: None, check_window=lambda: None,
                         describe_stack=lambda _: base, outputs=lambda value: value,
                         blocklist_file=lambda _: None,
-                        owned_stack=lambda *_a, **_k: None, deploy=deploy,
+                        owned_stack=lambda key, **_k: {"StackStatus": "CREATE_COMPLETE", "StateMachineArn": "test-machine"}
+                        if key == "expiry" and published_release else None, deploy=deploy,
                         preflight=lambda *_: {key: "test-" + key for key in (
                             "VpcCidr", "InternetGatewayId", "PublicSubnetBAz", "CloudFrontPrefixListId")},
                         verify_schedule=lambda _: events.append(("verified", None)),
@@ -246,10 +247,22 @@ def wiring_check():
                         provision_pki=lambda *_: None, write_database_urls=lambda _: None,
                         provision_demo_admin_password=lambda _: None,
                         wait_services=lambda _v, names: events.append(("wait", names)),
-                        run_database_task=lambda _v, key: events.append(("db", key))):
-        with patch.object(demo.subprocess, "run"), patch.object(demo.subprocess, "check_output", return_value="test"):
+                        run_database_task=lambda _v, key: events.append(("db", key))),
+          patch.object(demo, "cli", return_value=published_release) as aws):
+        with patch.object(demo.subprocess, "run") as shell, patch.object(
+            demo.subprocess, "check_output", return_value="test"
+        ):
             demo.deploy_demo(args, "000000000000")
-    check(events[:2] == [("expiry", None), ("verified", None)], "Scheduler must be verified before networking")
+        if published_release:
+            check(events[:2] == [("verified", None), ("network", None)] and ("expiry", None) not in events,
+                  "Resume must verify and reuse the existing expiry schedule")
+            check(all("publish-images.sh" not in str(call) for call in shell.call_args_list),
+                  "Resume unexpectedly builds images")
+            aws.assert_called_once_with("s3api", "head-object", "--bucket", base["ReleaseBucketName"],
+                                        "--key", f"releases/fixit/{published_release}/web/.published",
+                                        query="Metadata.release")
+        else:
+            check(events[:2] == [("expiry", None), ("verified", None)], "Scheduler must be verified before networking")
     check(events[-5:] == [("services", "0"), ("wait", ("Mongo", "Nats")), ("services", "1"),
                          ("wait", demo.SERVICES), ("verified", None)], "Unexpected service start order")
     check([v for k, v in events if k == "db"] == [
@@ -277,6 +290,7 @@ if __name__ == "__main__":
         print(json.dumps(template, indent=2))
         raise SystemExit(0)
     wiring_check()
+    wiring_check("f" * 40)
     for domain, origin in (("origin.example.invalid", "https://origin.example.invalid"),
                            ("dexample.cloudfront.net", "http://dexample.cloudfront.net"),
                            ("dexample.cloudfront.net", "https://dother.cloudfront.net")):

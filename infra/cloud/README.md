@@ -250,6 +250,67 @@ alone.
 
 ## Deploy and verify
 
+### Finish the pinned release in GitHub Actions
+
+The publisher builds from `8956adb2a33b503dca4056ed432c1d6abe497243` and
+reuses existing immutable tags with that SHA. The workflow checkout can
+advance independently. It uploads the React archive and writes its
+`.published` marker after all eight tags and archive uploads succeed.
+Run one publisher at a time. Leave the enabled expiry schedule in place.
+
+From the updated checkout in CloudShell, use an IAM operator with permission
+to create the GitHub OIDC provider if absent, create the dedicated role, and
+attach its inline policy. Preview the exact permissions first:
+
+```sh
+cd /tmp/FixIt
+export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=""
+test "$(aws sts get-caller-identity --query Account --output text)" = 322405786227
+aws cloudformation describe-stacks --stack-name fixit-foundation \
+  --query 'Stacks[0]' --output json > /tmp/fixit-publisher-foundation.json
+python3 -B infra/cloud/publish-role.py --render /tmp/fixit-publisher-foundation.json
+python3 -B infra/cloud/publish-role.py --provision
+# Type PROVISION-fixit-demo-github-publisher at the prompt.
+```
+
+The script reuses a GitHub provider with the `sts.amazonaws.com` audience
+and refuses to overwrite a different role or policy. The role trusts only
+the immutable GitHub repository identity and the demo branch. Its grants
+expire at the teardown deadline. ECR pushes are limited to the four
+foundation repositories. S3 writes are limited to the pinned web prefix.
+
+GitHub requires the workflow file on the default branch for
+`workflow_dispatch`. While the workflow lives only on the demo branch,
+publish the reviewed workflow commit and opt in with a marked empty commit
+from a clean checkout that contains it:
+
+```sh
+git switch cloud/temporary-fargate-demo
+git commit --allow-empty -m 'ci: publish the pinned FixIt release [fixit-cloud-publish]'
+git push origin HEAD:refs/heads/cloud/temporary-fargate-demo
+gh run list --repo caml07/FixIt --branch cloud/temporary-fargate-demo \
+  --commit "$(git rev-parse HEAD)"
+# Use the run ID for "Publish FixIt demo release".
+gh run watch RUN_ID --repo caml07/FixIt --exit-status
+```
+
+After the job succeeds, use an updated clean CloudShell checkout. Set
+`demo_args` as above with your existing execution role, PKI directory, and
+approved blocklist. The read-only preflight checks all eight immutable
+image digests, the archive marker, and the active expiry schedule. The
+deploy command skips Docker and reuses the existing expiry stack:
+
+```sh
+git pull --ff-only origin cloud/temporary-fargate-demo
+export EXPECTED_AWS_ACCOUNT_ID=322405786227
+release=8956adb2a33b503dca4056ed432c1d6abe497243
+python3 -B infra/cloud/demo.py --account "$EXPECTED_AWS_ACCOUNT_ID" preflight \
+  "${demo_args[@]}" --published-release "$release"
+# After preflight passes and runtime deployment is authorized:
+python3 -B infra/cloud/demo.py --account "$EXPECTED_AWS_ACCOUNT_ID" deploy \
+  "${demo_args[@]}" --published-release "$release"
+```
+
 ### Validate the rendered teardown workflow
 
 Run the AWS Step Functions syntax check from the reviewed checkout before

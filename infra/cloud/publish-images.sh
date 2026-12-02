@@ -51,8 +51,10 @@ web_bucket="$(repo_uri ReleaseBucketName)"
   echo "Foundation has no ReleaseBucketName output." >&2
   exit 2
 }
-aws s3api head-bucket --bucket "$web_bucket" --region "$AWS_REGION" >/dev/null
 tag="$release"
+prefix="releases/fixit/$release/web"
+aws s3api list-objects-v2 --bucket "$web_bucket" --prefix "$prefix/" --max-keys 1 \
+  --region "$AWS_REGION" >/dev/null
 registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry"
 scratch="$(mktemp -d /tmp/fixit-release.XXXXXXXX)"
@@ -80,11 +82,15 @@ isolated_build() {
 
 build_push() {
   local repository="$1" dockerfile="$2" image_tag="${3:-$tag}" context="${4:-.}"
+  local lookup
   shift 4
-  if aws ecr describe-images --repository-name "${repository#*/}" \
-    --image-ids "imageTag=$image_tag" --region "$AWS_REGION" >/dev/null 2>&1; then
+  if lookup="$(aws ecr describe-images --repository-name "${repository#*/}" \
+    --image-ids "imageTag=$image_tag" --region "$AWS_REGION" 2>&1)"; then
     printf 'Reusing immutable image %s:%s\n' "$repository" "$image_tag"
     return
+  elif [[ "$lookup" != *"(ImageNotFoundException)"* ]]; then
+    printf '%s\n' "$lookup" >&2
+    return 1
   fi
   isolated_build --provenance=true --sbom=true \
     --file "$dockerfile" --tag "$repository:$image_tag" --push "$@" "$context"
@@ -100,11 +106,15 @@ build_push "$edge_repo" infra/cloud/edge.Dockerfile "$tag" .
 
 isolated_build --target web-export --output "type=local,dest=$scratch/web" \
   --file infra/cloud/edge.Dockerfile .
-prefix="releases/fixit/$release/web"
-aws s3 sync "$scratch/web/assets" "s3://${web_bucket}/$prefix/assets" \
+test -s "$scratch/web/index.html"
+aws s3 sync "$scratch/web/assets" "s3://${web_bucket}/$prefix/assets/" \
   --cache-control 'public,max-age=31536000,immutable' --region "$AWS_REGION"
-aws s3 sync "$scratch/web" "s3://${web_bucket}/$prefix" --exclude 'assets/*' --exclude index.html \
+aws s3 sync "$scratch/web" "s3://${web_bucket}/$prefix/" --exclude 'assets/*' --exclude index.html \
   --cache-control 'no-cache' --region "$AWS_REGION"
-aws s3 sync "$scratch/web" "s3://${web_bucket}/$prefix" --exclude '*' --include index.html \
+aws s3 sync "$scratch/web" "s3://${web_bucket}/$prefix/" --exclude '*' --include index.html \
   --content-type text/html --cache-control 'no-cache,no-store,must-revalidate' --region "$AWS_REGION"
-printf 'Published candidate %s. Record immutable application, Mongo and NATS image digests from ECR before creating task definitions.\n' "$release"
+# The resume command accepts this marker only after every image and archive upload succeeds.
+printf '%s\n' "$release" >"$scratch/published"
+aws s3api put-object --bucket "$web_bucket" --key "$prefix/.published" --body "$scratch/published" \
+  --metadata "release=$release" --content-type text/plain --region "$AWS_REGION" >/dev/null
+printf 'Published %s and completed s3://%s/%s/\n' "$release" "$web_bucket" "$prefix"

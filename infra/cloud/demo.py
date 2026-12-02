@@ -113,16 +113,18 @@ def verify_schedule(machine):
     print("Verified teardown scheduling for 2026-12-04 18:00 UTC.", flush=True)
 
 
-def validate_local():
-    for tool in ("aws", "bash", "git", "docker", "openssl"):
+def validate_local(publishing=True):
+    tools = ("aws", "bash", "git", "openssl") + (("docker",) if publishing else ())
+    for tool in tools:
         if not shutil.which(tool):
             raise RuntimeError(f"Required command missing: {tool}")
-    if shutil.disk_usage("/tmp").free < 6 * 1024**3:
+    if publishing and shutil.disk_usage("/tmp").free < 6 * 1024**3:
         raise RuntimeError("CloudShell requires at least 6 GiB free under /tmp for this workflow")
     if not ROOT.is_relative_to(Path("/tmp")):
         raise RuntimeError("Clone the release into /tmp in CloudShell")
-    subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"], check=True)
-    subprocess.run(["docker", "buildx", "version"], check=True)
+    if publishing:
+        subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"], check=True)
+        subprocess.run(["docker", "buildx", "version"], check=True)
     branch = subprocess.check_output(["git", "branch", "--show-current"], cwd=ROOT, text=True).strip()
     if branch != "cloud/temporary-fargate-demo" or subprocess.check_output(
         ["git", "status", "--porcelain"], cwd=ROOT, text=True
@@ -331,7 +333,10 @@ def wait_services(values, services):
 
 
 def check_preflight(args):
-    validate_local()
+    validate_local(publishing=not args.published_release)
+    if args.published_release:
+        subprocess.run(["git", "merge-base", "--is-ancestor", args.published_release, "HEAD"],
+                       cwd=ROOT, check=True)
     check_window()
     base = outputs(describe_stack(FOUNDATION))
     required = ("VpcId", "PublicSubnetId", "AppSubnetId", "AppRouteTableId", "DataSubnetAId",
@@ -353,17 +358,36 @@ def viewer_origin(ingress):
     return origin
 
 
+def published_artifacts(base, release):
+    stack = owned_stack("expiry")
+    if stack["StackStatus"] not in {"CREATE_COMPLETE", "UPDATE_COMPLETE"}:
+        raise RuntimeError("Resume requires a completed expiry stack")
+    expiry = outputs(stack)
+    verify_schedule(expiry["StateMachineArn"])
+    images = image_uris(base, release)
+    marker = cli("s3api", "head-object", "--bucket", base["ReleaseBucketName"],
+                 "--key", f"releases/fixit/{release}/web/.published", query="Metadata.release")
+    if marker != release:
+        raise RuntimeError("The published React archive marker does not match the requested release")
+    return expiry, images
+
+
 def deploy_demo(args, account):
     base, settings = check_preflight(args)
     values = {**base, **settings}
-    expiry = deploy("expiry", args, {})
-    verify_schedule(expiry["StateMachineArn"])
-    env = {**os.environ, "EXPECTED_AWS_ACCOUNT_ID": account, "AWS_REGION": "us-east-1",
-           "FOUNDATION_STACK": FOUNDATION}
-    subprocess.run(["bash", str(CLOUD / "publish-images.sh"), "--publish"],
-                   cwd=ROOT, env=env, check=True)
-    tag = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    values.update(image_uris(base, tag))
+    tag = args.published_release
+    if tag:
+        expiry, images = published_artifacts(base, tag)
+    else:
+        expiry = deploy("expiry", args, {})
+        verify_schedule(expiry["StateMachineArn"])
+        env = {**os.environ, "EXPECTED_AWS_ACCOUNT_ID": account, "AWS_REGION": "us-east-1",
+               "FOUNDATION_STACK": FOUNDATION}
+        subprocess.run(["bash", str(CLOUD / "publish-images.sh"), "--publish"],
+                       cwd=ROOT, env=env, check=True)
+        tag = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        images = image_uris(base, tag)
+    values.update(images)
     values.update(deploy("network", args, values | {"FoundationPublicSubnetA": base["PublicSubnetId"]}))
     values.update(deploy("postgres", args, values | {"DBEngineVersion": args.pg_version,
                   "DataSubnetIds": f'{base["DataSubnetAId"]},{base["DataSubnetBId"]}'}))
@@ -442,6 +466,7 @@ def main():
     prepare.add_argument("--pg-version", default="17.12")
     prepare.add_argument("--pki-dir", required=True, type=lambda p: Path(p).absolute())
     prepare.add_argument("--blocklist", required=True, type=Path)
+    prepare.add_argument("--published-release", help="Resume with the full SHA of an already published release")
     commands.add_parser("deploy", parents=[options])
     commands.add_parser("preflight", parents=[options], help="Read-only account and deployment prerequisite checks")
     commands.add_parser("teardown")
@@ -449,6 +474,8 @@ def main():
     if not re.fullmatch(r"[0-9]{12}", args.account):
         parser.error("invalid AWS account ID")
     if args.action in {"deploy", "preflight"}:
+        if args.published_release and not re.fullmatch(r"[0-9a-f]{40}", args.published_release):
+            parser.error("published release must be a full lowercase Git SHA")
         if not re.fullmatch(rf"arn:aws:iam::{args.account}:role/[\w+=,.@/-]+", args.cfn_role, re.ASCII):
             parser.error("invalid CloudFormation role ARN")
         if not re.fullmatch(r"17\.[0-9]+", args.pg_version):
@@ -459,6 +486,8 @@ def main():
         raise RuntimeError("AWS account mismatch")
     if args.action == "preflight":
         base, _ = check_preflight(args)
+        if args.published_release:
+            published_artifacts(base, args.published_release)
         print(f'Read-only preflight passed for cluster {base["ClusterName"]}.')
         return
     confirmation = f"{args.action.upper()}-FIXIT-{args.account}"
