@@ -15,6 +15,19 @@ branch="$(git branch --show-current)"
 [[ -z "$(git status --porcelain)" ]] || { echo "Release requires a clean, reviewed commit." >&2; exit 2; }
 release="$(git rev-parse HEAD)"
 [[ "$release" =~ ^[0-9a-f]{40}$ ]] || { echo "Cannot identify release commit." >&2; exit 2; }
+platform=linux/amd64
+docker_root="$(docker info --format '{{.DockerRootDir}}')"
+require_build_space() {
+  local path available
+  for path in "$docker_root" "$PWD" /tmp; do
+    available="$(df -Pk -- "$path" | awk 'NR == 2 {print $4}')"
+    if [[ ! "$available" =~ ^[0-9]+$ ]] || (( available < 4 * 1024 * 1024 )); then
+      echo "Publishing requires at least 4 GiB free on $path. Use a larger local Linux Docker host before retrying." >&2
+      return 1
+    fi
+  done
+}
+require_build_space
 account="$(aws sts get-caller-identity --query Account --output text --region "$AWS_REGION")"
 [[ "$account" == "$EXPECTED_AWS_ACCOUNT_ID" ]] || { echo "AWS account mismatch; no publish performed." >&2; exit 2; }
 echo "About to publish FixIt commit $release to account $account in $AWS_REGION."
@@ -42,8 +55,29 @@ aws s3api head-bucket --bucket "$web_bucket" --region "$AWS_REGION" >/dev/null
 tag="$release"
 registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry"
-docker buildx inspect --bootstrap >/dev/null
-platform=linux/amd64
+scratch="$(mktemp -d /tmp/fixit-release.XXXXXXXX)"
+builder="fixit-release-${scratch##*.}"
+builder_active=false
+cleanup() {
+  if "$builder_active"; then
+    docker buildx rm "$builder" >/dev/null || echo "Remove the release builder with: docker buildx rm $builder" >&2
+  fi
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+isolated_build() {
+  require_build_space
+  docker buildx create --name "$builder" --driver docker-container >/dev/null
+  builder_active=true
+  docker buildx build --builder "$builder" --platform "$platform" "$@"
+  # Removing this builder also removes its dedicated cache volume.
+  docker buildx rm "$builder" >/dev/null
+  builder_active=false
+}
+
 build_push() {
   local repository="$1" dockerfile="$2" image_tag="${3:-$tag}" context="${4:-.}"
   shift 4
@@ -52,7 +86,7 @@ build_push() {
     printf 'Reusing immutable image %s:%s\n' "$repository" "$image_tag"
     return
   fi
-  docker buildx build --platform "$platform" --provenance=true --sbom=true \
+  isolated_build --provenance=true --sbom=true \
     --file "$dockerfile" --tag "$repository:$image_tag" --push "$@" "$context"
 }
 build_push "$auth_repo" services/auth/Dockerfile "$tag" .
@@ -64,9 +98,7 @@ build_push "$chat_repo" infra/cloud/mongo.Dockerfile "$tag-mongo" .
 build_push "$chat_repo" infra/cloud/nats.Dockerfile "$tag-nats" .
 build_push "$edge_repo" infra/cloud/edge.Dockerfile "$tag" .
 
-scratch="$(mktemp -d /tmp/fixit-release.XXXXXXXX)"
-trap 'rm -rf -- "$scratch"' EXIT
-docker buildx build --platform "$platform" --target web-export --output "type=local,dest=$scratch/web" \
+isolated_build --target web-export --output "type=local,dest=$scratch/web" \
   --file infra/cloud/edge.Dockerfile .
 prefix="releases/fixit/$release/web"
 aws s3 sync "$scratch/web/assets" "s3://${web_bucket}/$prefix/assets" \

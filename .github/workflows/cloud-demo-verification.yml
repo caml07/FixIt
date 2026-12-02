@@ -1,0 +1,173 @@
+name: FixIt cloud demo verification
+
+on:
+  workflow_dispatch:
+  # GitHub requires workflow_dispatch files on the default branch. Until then,
+  # a deliberately marked commit on the demo branch opts in without merging.
+  push:
+    branches: [cloud/temporary-fargate-demo]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-demo-verification-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CONTAINER_ENGINE: docker
+  SCARF_ANALYTICS: "false"
+  NODE_VERSION: "24.22.3"
+
+jobs:
+  contracts:
+    if: github.ref == 'refs/heads/cloud/temporary-fargate-demo' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[fixit-cloud-verify]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: OpenAPI and documentation
+        env:
+          REDOCLY_TELEMETRY: "off"
+          REDOCLY_SUPPRESS_NOTIFICATIONS: "true"
+        run: |
+          node scripts/ci/check-docs.mjs
+          node scripts/ci/check-contract.mjs
+          npx --yes @redocly/cli@2.79.0 lint docs/openapi.json
+      - name: All three canonical migrations on disposable PostgreSQL 17
+        run: sh scripts/ci/check-migration.sh
+      - name: CloudFormation, generated IAM policies and teardown wiring
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cfn-check"
+          "$RUNNER_TEMP/cfn-check/bin/pip" install --no-cache-dir cfn-lint==1.61.0
+          "$RUNNER_TEMP/cfn-check/bin/python" -B infra/cloud/test_execution_role.py --render-cfn "$RUNNER_TEMP/execution-policies.json"
+          "$RUNNER_TEMP/cfn-check/bin/cfn-lint" -r us-east-1 -- infra/cloud/*.json "$RUNNER_TEMP/execution-policies.json"
+          python3 -B infra/cloud/test_execution_role.py
+          python3 -B infra/cloud/validate-demo.py
+          for script in infra/cloud/*.sh; do bash -n "$script"; done
+
+  packages:
+    if: github.ref == 'refs/heads/cloud/temporary-fargate-demo' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[fixit-cloud-verify]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [auth, tickets, chat, web]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install, lint, typecheck, build, test and audit
+        env:
+          FIXIT_CI_PACKAGE: ${{ matrix.package }}
+        run: bash infra/cloud/check-linux-package.sh
+
+  images:
+    if: github.ref == 'refs/heads/cloud/temporary-fargate-demo' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[fixit-cloud-verify]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        image:
+          - {name: auth, file: services/auth/Dockerfile, context: ".", target: runtime}
+          - {name: migrate, file: services/auth/Dockerfile, context: ".", target: migrate}
+          - {name: db-admin, file: infra/cloud/db-admin.Dockerfile, context: "."}
+          - {name: tickets, file: services/tickets/Dockerfile, context: services/tickets}
+          - {name: chat, file: services/chat/Dockerfile, context: services/chat}
+          - {name: mongo, file: infra/cloud/mongo.Dockerfile, context: "."}
+          - {name: nats, file: infra/cloud/nats.Dockerfile, context: "."}
+          - {name: edge, file: infra/cloud/edge.Dockerfile, context: ".", target: runtime}
+    env:
+      FIXIT_IMAGE_NAME: ${{ matrix.image.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Build one linux/amd64 target
+        env:
+          DOCKERFILE: ${{ matrix.image.file }}
+          CONTEXT: ${{ matrix.image.context }}
+          TARGET: ${{ matrix.image.target }}
+        run: |
+          df -h . "$(docker info --format '{{.DockerRootDir}}')"
+          docker buildx create --name fixit-ci --driver docker-container
+          args=()
+          if [[ -n "$TARGET" ]]; then args+=(--target "$TARGET"); fi
+          docker buildx build --builder fixit-ci --platform linux/amd64 --load \
+            --tag "fixit-$FIXIT_IMAGE_NAME:local-check" --file "$DOCKERFILE" "${args[@]}" "$CONTEXT"
+          docker buildx rm fixit-ci
+          df -h . "$(docker info --format '{{.DockerRootDir}}')"
+      - name: Validate built image
+        run: bash infra/cloud/check-demo-image.sh "$FIXIT_IMAGE_NAME"
+      - name: Release this job's Docker resources and report disk use
+        if: always()
+        run: |
+          docker buildx rm fixit-ci 2>/dev/null || true
+          docker image rm "fixit-$FIXIT_IMAGE_NAME:local-check" 2>/dev/null || true
+          docker system df
+          df -h
+
+  browser-gateway:
+    if: github.ref == 'refs/heads/cloud/temporary-fargate-demo' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[fixit-cloud-verify]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Run the existing browser integration against a disposable local gateway
+        run: |
+          test -x "$(command -v google-chrome)"
+          if ! command -v podman; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends podman
+          fi
+          export FIXIT_LOCAL_PROFILE=verification
+          export FIXIT_LOCAL_STATE="$PWD/.gate2-work/verification/runtime"
+          export FIXIT_CHROMIUM_PATH="$(command -v google-chrome)"
+          export NODE_EXTRA_CA_CERTS="$FIXIT_LOCAL_STATE/certs/ca.crt"
+          prefix=fixit-verification
+          cleanup() {
+            for part in nginx chat tickets auth nats mongo postgres; do
+              podman rm -fv "$prefix-$part" >/dev/null 2>&1 || true
+            done
+            podman network rm "$prefix-net" >/dev/null 2>&1 || true
+            for part in postgres mongo mongo-config nats attachments; do
+              podman volume rm "$prefix-$part-data" >/dev/null 2>&1 || true
+            done
+            df -h
+          }
+          trap cleanup EXIT
+          for image in postgres:17-alpine mongo:8.0 nats:2.14.10-alpine nginx:stable-alpine; do
+            podman pull "docker.io/library/$image"
+          done
+          podman build --layers=false --force-rm -f services/auth/Dockerfile -t localhost/fixit-integration-auth .
+          podman build --layers=false --force-rm -t localhost/fixit-integration-tickets services/tickets
+          podman build --layers=false --force-rm -t localhost/fixit-browser-chat services/chat
+          # The existing local profile uses authenticated MongoDB over its isolated bridge.
+          # The separate image job tests production Chat against TLS MongoDB.
+          printf 'FROM localhost/fixit-browser-chat\nENV NODE_ENV=development\n' |
+            podman build --pull=never --layers=false --force-rm -t localhost/fixit-verification-chat -f - infra/local
+          npm ci --no-fund
+          npm run db:generate
+          npm --prefix apps/web ci --no-fund
+          npm --prefix apps/web run build
+          sh infra/local/start.sh
+          node infra/local/browser-smoke.mjs

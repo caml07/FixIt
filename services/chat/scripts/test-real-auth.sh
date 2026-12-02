@@ -19,7 +19,7 @@ trap 'exit 1' HUP INT TERM
   --tmpfs /var/lib/postgresql/data:rw,size=256m \
   -e POSTGRES_PASSWORD="$password" docker.io/library/postgres:17-alpine >/dev/null
 tries=0
-until "$ENGINE" exec "$name" pg_isready -U postgres >/dev/null 2>&1; do
+until "$ENGINE" exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do
   tries=$((tries + 1)); [ "$tries" -lt 40 ] || exit 1; sleep 1
 done
 port=$("$ENGINE" port "$name" 5432/tcp | sed 's/.*://')
@@ -44,7 +44,7 @@ GRANT INSERT ON tickets.ticket_attachments, tickets.ticket_timeline, tickets.out
 GRANT UPDATE (attempts, published_at) ON tickets.outbox TO fixit_ci_tickets;
 SQL
 fi
-"$ENGINE" run -d --name "$mongo" -p 127.0.0.1::27017 --tmpfs /data/db:rw,size=1g mongo:8.0 >/dev/null
+"$ENGINE" run -d --name "$mongo" -p 127.0.0.1::27017 --tmpfs /data/db:rw,size=1g mongo:8.0.38-noble >/dev/null
 tries=0
 until "$ENGINE" exec "$mongo" mongosh --quiet --eval 'quit(db.runCommand({ping:1}).ok ? 0 : 1)' >/dev/null 2>&1; do
   tries=$((tries + 1)); [ "$tries" -lt 60 ] || exit 1; sleep 1

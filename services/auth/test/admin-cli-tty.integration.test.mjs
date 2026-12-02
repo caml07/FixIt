@@ -12,18 +12,22 @@ test("private CLI bootstraps once and recovers the same Admin while revoking ses
 }, async () => {
   const dbUrl = process.env.FIXIT_TEST_DB_URL;
   const winpty = process.env.FIXIT_WINPTY_PATH;
-  assert.ok(dbUrl && winpty, "an isolated PostgreSQL URL and winpty are required");
-  assert.ok(process.stdin.isTTY, "this test needs an interactive terminal");
+  assert.ok(dbUrl, "an isolated PostgreSQL URL is required");
+  const linux = process.platform === "linux";
+  if (!linux) assert.ok(winpty && process.stdin.isTTY, "winpty and an interactive terminal are required");
   const db = openAuthDatabase(dbUrl);
   const email = `bootstrap.${randomUUID()}@invalid.example`;
   function cli(command, value) {
-    const args = ["-Xallow-non-tty", "--", process.execPath, "--import", "tsx",
-      "services/auth/src/admin-cli.ts", command];
+    const args = [process.execPath, "--import", "tsx", "services/auth/src/admin-cli.ts", command];
     if (value) args.push(value);
-    const result = spawnSync(winpty, args, {
-      stdio: ["inherit", "pipe", "pipe"], encoding: "utf8", timeout: 15000,
+    const invocation = linux
+      ? ["--quiet", "--return", "--command", args.map((arg) => `'${arg.replaceAll("'", "'\\''")}'`).join(" "), "/dev/null"]
+      : ["-Xallow-non-tty", "--", ...args];
+    const result = spawnSync(linux ? "script" : winpty, invocation, {
+      stdio: [linux ? "ignore" : "inherit", "pipe", "pipe"], encoding: "utf8", timeout: 15000,
       env: { ...process.env, AUTH_DATABASE_URL: dbUrl },
     });
+    if (result.error) throw result.error;
     const output = result.stdout.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/[\r\n]/g, "");
     const matches = [...output.matchAll(/Temporary password \(shown once, expires in 72h\):\s*([A-Za-z0-9_-]{43})/g)];
     return { status: result.status, passwords: matches.map((match) => match[1]) };

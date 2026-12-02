@@ -1,5 +1,6 @@
 """Offline policy and IAM workflow checks using synthetic foundation outputs."""
 
+import argparse
 import importlib.util
 import json
 from pathlib import Path
@@ -114,4 +115,20 @@ class RoleTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--render-cfn", type=Path, metavar="FILE",
+                        help="Render synthetic IAM documents inside a template for offline cfn-lint")
+    args, unittest_args = parser.parse_known_args()
+    if args.render_cfn:
+        if unittest_args:
+            parser.error("unexpected arguments with --render-cfn")
+        resources = {"ExecutionRole": {"Type": "AWS::IAM::Role", "Properties": {
+            "AssumeRolePolicyDocument": role.TRUST,
+        }}}
+        for section, document in role.make_policies(FOUNDATION).items():
+            resources[section.title()] = {"Type": "AWS::IAM::ManagedPolicy", "Properties": {
+                "PolicyDocument": document, "Roles": [{"Ref": "ExecutionRole"}],
+            }}
+        args.render_cfn.write_text(json.dumps({"Resources": resources}, indent=2), encoding="utf-8")
+    else:
+        unittest.main(argv=[__file__, *unittest_args])

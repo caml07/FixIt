@@ -134,25 +134,50 @@ python3 -B infra/cloud/role-permissions.py
 python3 -B infra/cloud/demo.py --account "$EXPECTED_AWS_ACCOUNT_ID" preflight "${demo_args[@]}"
 ```
 
-Before opening the deployment window, use Node 24.22.3 and a local Docker engine for the
-remaining checks. These commands use local containers and tags.
+Run the Linux verification on GitHub rather than accumulating package and
+Docker caches in CloudShell. GitHub requires `workflow_dispatch` workflows to
+exist on the default branch. While this workflow is exclusive to the demo
+branch, deliberately opt in with a marked empty commit from a clean clone:
 
 ```sh
-test "$(node --version)" = v24.22.3
-npx --yes @redocly/cli@2.79.0 lint docs/openapi.json
-CONTAINER_ENGINE=docker node scripts/ci/check-apps.mjs
-CONTAINER_ENGINE=docker sh scripts/ci/check-migration.sh
-docker build --platform linux/amd64 -f services/auth/Dockerfile -t fixit-auth:local-check .
-node scripts/ci/check-auth-image.mjs
-docker build --platform linux/amd64 -t fixit-tickets:local-check services/tickets
-docker build --platform linux/amd64 -t fixit-chat:local-check services/chat
-docker build --platform linux/amd64 -f infra/cloud/mongo.Dockerfile -t fixit-mongo:local-check .
-docker build --platform linux/amd64 -f infra/cloud/nats.Dockerfile -t fixit-nats:local-check .
-docker build --platform linux/amd64 --target migrate -f services/auth/Dockerfile -t fixit-migrate:local-check .
-docker build --platform linux/amd64 -f infra/cloud/db-admin.Dockerfile -t fixit-db-admin:local-check .
-docker build --platform linux/amd64 -f infra/cloud/edge.Dockerfile -t fixit-edge:local-check .
-docker run --rm --network none fixit-edge:local-check nginx -t
+git switch cloud/temporary-fargate-demo
+git pull --ff-only origin cloud/temporary-fargate-demo
+git commit --allow-empty -m 'ci: request Linux verification [fixit-cloud-verify]'
+git push origin HEAD:refs/heads/cloud/temporary-fargate-demo
+gh run list --repo caml07/FixIt --branch cloud/temporary-fargate-demo \
+  --commit "$(git rev-parse HEAD)"
+gh run watch --repo caml07/FixIt RUN_ID --exit-status
+gh run view --repo caml07/FixIt RUN_ID --log-failed
 ```
+
+Alternatively use the repository Actions tab and select the run for the
+exact commit. Check that all jobs ran, including four package jobs, eight
+image jobs, the contracts job, and the HTTPS browser gateway job. If the
+workflow is later approved on the default branch, GitHub also supports
+`gh workflow run cloud-demo-verification.yml --repo caml07/FixIt --ref cloud/temporary-fargate-demo`.
+
+The jobs use Ubuntu 24.04 and Node 24.22.3. Tests use disposable data and
+services. Auth exercises Chromium HTTPS, PostgreSQL recovery and a Linux PTY.
+The older test-only Auth-to-Tickets CSRF verifier remains skipped. The Tickets
+job exercises real session-bound CSRF against the Auth code at the same SHA.
+The gateway browser job uses the existing local verification profile and its
+authenticated, bridge-only MongoDB fixture. The image matrix separately checks
+production Chat startup with TLS MongoDB and checks the private MongoDB and
+NATS images with a disposable CA. Local image tests and offline IAM linting
+leave AWS runtime, CloudFront behavior and effective IAM authorization for an
+authorized deployment.
+
+Direct-to-ECR publishing still writes BuildKit snapshots and temporary layers
+on the Docker daemon's filesystem. The publish script now creates one
+disposable builder per target, removes its cache after each build, and checks
+for 4 GiB free on the daemon, checkout and scratch filesystems before building.
+That is a minimum headroom check. A single build can still require more.
+If capacity remains insufficient, use the same script and reviewed commit on
+a roomier Linux amd64 Docker host with authorized ECR/S3 access. Move git
+clones and local scratch files to `/tmp` in CloudShell. Avoid running the
+full Linux suite on the publishing host. Completed immutable ECR tags are
+reused on retry. The script leaves other builders, images, volumes and caches
+alone.
 
 ## Deploy and verify
 
