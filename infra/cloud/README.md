@@ -181,6 +181,35 @@ alone.
 
 ## Deploy and verify
 
+If the first `fixit-demo-expiry` change set failed before execution, inspect
+the expiry stack in `us-east-1` before retrying:
+
+```sh
+aws cloudformation describe-stacks --stack-name fixit-demo-expiry --region us-east-1 \
+  --query 'Stacks[0].{Id:StackId,Status:StackStatus,Tags:Tags}'
+# If the stack exists, set expiry_id to the exact stack ARN returned above.
+aws cloudformation list-stack-resources --stack-name "$expiry_id" --region us-east-1
+aws cloudformation list-change-sets --stack-name "$expiry_id" --region us-east-1 \
+  --query 'Summaries[].{Id:ChangeSetId,Status:Status,Execution:ExecutionStatus}'
+```
+
+If CloudFormation confirms the stack does not exist, retry directly. An
+unexecuted first change set can leave an empty `REVIEW_IN_PROGRESS`
+placeholder. AWS CLI `deploy` treats that status as a create. Retry directly
+if the placeholder has the expected deployment tag. If the preflight
+rejects an untagged placeholder, confirm it belongs to this failed attempt,
+has no resources, and has no change set pending or available for execution.
+Then remove only that placeholder and wait before retrying:
+
+```sh
+aws cloudformation delete-stack --stack-name "$expiry_id" --region us-east-1
+aws cloudformation wait stack-delete-complete --stack-name "$expiry_id" --region us-east-1
+```
+
+Stop for review if the stack has a different status or any resources. A
+change-set creation failure alone does not require removing the foundation,
+execution role, or retained data.
+
 ```sh
 cd /tmp/FixIt
 python3 -B infra/cloud/demo.py --account "$EXPECTED_AWS_ACCOUNT_ID" deploy "${demo_args[@]}"

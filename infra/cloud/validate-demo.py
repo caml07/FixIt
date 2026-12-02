@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Check deployment wiring and safety invariants without AWS access."""
 
+import argparse
 import ast
+from copy import deepcopy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,10 +21,31 @@ def check(condition, message):
         raise AssertionError(message)
 
 
+def reject_template_nulls(node, path):
+    check(node is not None, f"{path}: CloudFormation template contains a literal null")
+    if isinstance(node, dict):
+        for key, value in node.items():
+            reject_template_nulls(value, f"{path}/{key}")
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            reject_template_nulls(value, f"{path}/{index}")
+
+
+def teardown_definition_string(properties):
+    check("Definition" not in properties, "Use DefinitionString to preserve ASL nulls in CloudFormation")
+    check(properties["DefinitionSubstitutions"] == {"Partition": {"Ref": "AWS::Partition"}},
+          "Unexpected teardown ASL substitutions")
+    separator, lines = properties["DefinitionString"]["Fn::Join"]
+    return separator.join(lines).replace("${Partition}", "aws")
+
+
 def template_checks():
     for file in HERE.glob("*.py"):
         ast.parse(file.read_text(encoding="utf-8"), str(file))
+    for file in (HERE.parent / "cloudformation").glob("*.json"):
+        reject_template_nulls(json.loads(file.read_text(encoding="utf-8")), file.name)
     for name, template in TEMPLATES.items():
+        reject_template_nulls(template, demo.STACKS[name] + ".json")
         check((HERE / f"{demo.STACKS[name]}.json").stat().st_size <= 51200, f"{name}: inline template exceeds 51,200 bytes")
         ids = set(template.get("Parameters", {})) | set(template["Resources"])
 
@@ -45,8 +68,18 @@ def template_checks():
     check(schedule["ScheduleExpression"] == demo.EXPRESSION and
           schedule["ScheduleExpressionTimezone"] == "UTC" and
           schedule["FlexibleTimeWindow"] == {"Mode": "OFF"}, "Expiry does not match operator verification")
-    definition = expiry["TeardownMachine"]["Properties"]["Definition"]
+    definition = json.loads(teardown_definition_string(expiry["TeardownMachine"]["Properties"]))
     states = definition["States"]
+    processor = states["DeleteStacks"]["ItemProcessor"]
+    teardown_steps = processor["States"]
+    for name in ("Delete", "DisableIngress"):
+        step = teardown_steps[name]
+        check("ResultPath" in step and step["ResultPath"] is None,
+              f"{name} must discard its result and preserve the stack name in the input")
+    for name, action in (("Describe", "describeStacks"), ("Delete", "deleteStack"),
+                         ("Poll", "describeStacks"), ("DisableIngress", "updateStack")):
+        check(teardown_steps[name]["Resource"] == f"arn:aws:states:::aws-sdk:cloudformation:{action}",
+              f"{name}: invalid CloudFormation SDK integration ARN")
     names = states["Initialize"]["Result"]
     check(set(names) == {demo.stack_name(k) for k in demo.STACKS if k != "expiry"}, "Teardown stack scope differs")
     check(names[:2] == ["fixit-demo-services", "fixit-demo-ingress"] and names[-1] == "fixit-demo-network",
@@ -97,7 +130,7 @@ def template_checks():
           "ALB deletion protection must not block teardown")
     check(not any(r["Type"].startswith(("AWS::Route53::", "AWS::CertificateManager::"))
                   for r in ingress.values()), "Ingress must not require a domain or certificate")
-    disable = states["DeleteStacks"]["ItemProcessor"]["States"]["DisableIngress"]["Parameters"]
+    disable = teardown_steps["DisableIngress"]["Parameters"]
     check({p["ParameterKey"] for p in disable["Parameters"]} == set(TEMPLATES["ingress"]["Parameters"]),
           "The teardown stack update must match the domain-free ingress parameters")
     task_resources = TEMPLATES["tasks"]["Resources"]
@@ -125,7 +158,7 @@ def template_checks():
         check(seen == nodes.keys(), "Unreachable workflow states")
 
     graph(definition["StartAt"], states)
-    graph("Describe", states["DeleteStacks"]["ItemProcessor"]["States"])
+    graph(processor["StartAt"], teardown_steps)
     service = TEMPLATES["services"]["Resources"]
     check(not any(r["Type"] == "AWS::ECS::Cluster" for r in service.values()), "Demo creates a new cluster")
     for name in demo.SERVICES:
@@ -192,7 +225,18 @@ def wiring_check():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--render-expiry-template", action="store_true",
+                        help="Print an offline lint copy with DefinitionString materialized for the aws partition")
+    args = parser.parse_args()
     template_checks()
+    if args.render_expiry_template:
+        template = deepcopy(TEMPLATES["expiry"])
+        properties = template["Resources"]["TeardownMachine"]["Properties"]
+        properties["DefinitionString"] = teardown_definition_string(properties)
+        del properties["DefinitionSubstitutions"]
+        print(json.dumps(template, indent=2))
+        raise SystemExit(0)
     wiring_check()
     for domain, origin in (("origin.example.invalid", "https://origin.example.invalid"),
                            ("dexample.cloudfront.net", "http://dexample.cloudfront.net"),

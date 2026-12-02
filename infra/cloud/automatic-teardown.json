@@ -97,369 +97,373 @@
             "Arn"
           ]
         },
-        "Definition": {
-          "StartAt": "Initialize",
-          "TimeoutSeconds": 14400,
-          "States": {
-            "Initialize": {
-              "Type": "Pass",
-              "Result": [
-                "fixit-demo-services",
-                "fixit-demo-ingress",
-                "fixit-demo-tasks",
-                "fixit-demo-iam",
-                "fixit-demo-postgres",
-                "fixit-demo-attachments",
-                "fixit-demo-logs",
-                "fixit-demo-secrets",
-                "fixit-demo-network"
-              ],
-              "ResultPath": "$.names",
-              "Next": "DeleteStacks"
-            },
-            "DeleteStacks": {
-              "Type": "Map",
-              "ItemsPath": "$.names",
-              "MaxConcurrency": 1,
-              "ItemSelector": {
-                "name.$": "$$.Map.Item.Value"
-              },
-              "ItemProcessor": {
-                "ProcessorConfig": {
-                  "Mode": "INLINE"
-                },
-                "StartAt": "Describe",
-                "States": {
-                  "Describe": {
-                    "Type": "Task",
-                    "Resource": {
-                      "Fn::Sub": "arn:${AWS::Partition}:states:::aws-sdk:cloudformation:describeStacks"
-                    },
-                    "Parameters": {
-                      "StackName.$": "$.name"
-                    },
-                    "Retry": [
-                      {
-                        "ErrorEquals": [
-                          "States.TaskFailed"
-                        ],
-                        "IntervalSeconds": 3,
-                        "BackoffRate": 2,
-                        "MaxAttempts": 2
-                      }
-                    ],
-                    "TimeoutSeconds": 30,
-                    "ResultSelector": {
-                      "status.$": "$.Stacks[0].StackStatus"
-                    },
-                    "ResultPath": "$.stack",
-                    "Catch": [
-                      {
-                        "ErrorEquals": [
-                          "States.ALL"
-                        ],
-                        "ResultPath": "$.error",
-                        "Next": "DescribeError"
-                      }
-                    ],
-                    "Next": "Check"
-                  },
-                  "Check": {
-                    "Type": "Choice",
-                    "Choices": [
-                      {
-                        "Variable": "$.stack.status",
-                        "StringEquals": "DELETE_COMPLETE",
-                        "Next": "Done"
-                      },
-                      {
-                        "Variable": "$.stack.status",
-                        "StringEquals": "DELETE_IN_PROGRESS",
-                        "Next": "Wait"
-                      },
-                      {
-                        "Or": [
-                          {
-                            "Variable": "$.stack.status",
-                            "StringEquals": "ROLLBACK_COMPLETE"
-                          },
-                          {
-                            "Variable": "$.stack.status",
-                            "StringEquals": "CREATE_FAILED"
-                          }
-                        ],
-                        "Next": "Delete"
-                      },
-                      {
-                        "And": [
-                          {
-                            "Variable": "$.disableRequested",
-                            "IsPresent": true
-                          },
-                          {
-                            "Variable": "$.stack.status",
-                            "StringEquals": "UPDATE_ROLLBACK_COMPLETE"
-                          }
-                        ],
-                        "Next": "Failed"
-                      },
-                      {
-                        "Variable": "$.stack.status",
-                        "StringMatches": "*_IN_PROGRESS",
-                        "Next": "WaitBeforeDelete"
-                      }
-                    ],
-                    "Default": "MaybeDisableIngress"
-                  },
-                  "WaitBeforeDelete": {
-                    "Type": "Wait",
-                    "Seconds": 30,
-                    "Next": "Describe"
-                  },
-                  "Delete": {
-                    "Type": "Task",
-                    "Resource": {
-                      "Fn::Sub": "arn:${AWS::Partition}:states:::aws-sdk:cloudformation:deleteStack"
-                    },
-                    "Parameters": {
-                      "StackName.$": "$.name"
-                    },
-                    "Retry": [
-                      {
-                        "ErrorEquals": [
-                          "States.TaskFailed"
-                        ],
-                        "IntervalSeconds": 3,
-                        "BackoffRate": 2,
-                        "MaxAttempts": 2
-                      }
-                    ],
-                    "TimeoutSeconds": 30,
-                    "ResultPath": null,
-                    "Catch": [
-                      {
-                        "ErrorEquals": [
-                          "States.ALL"
-                        ],
-                        "ResultPath": "$.error",
-                        "Next": "DescribeError"
-                      }
-                    ],
-                    "Next": "Wait"
-                  },
-                  "Wait": {
-                    "Type": "Wait",
-                    "Seconds": 30,
-                    "Next": "Poll"
-                  },
-                  "Poll": {
-                    "Type": "Task",
-                    "Resource": {
-                      "Fn::Sub": "arn:${AWS::Partition}:states:::aws-sdk:cloudformation:describeStacks"
-                    },
-                    "Parameters": {
-                      "StackName.$": "$.name"
-                    },
-                    "Retry": [
-                      {
-                        "ErrorEquals": [
-                          "States.TaskFailed"
-                        ],
-                        "IntervalSeconds": 3,
-                        "BackoffRate": 2,
-                        "MaxAttempts": 2
-                      }
-                    ],
-                    "TimeoutSeconds": 30,
-                    "ResultSelector": {
-                      "status.$": "$.Stacks[0].StackStatus"
-                    },
-                    "ResultPath": "$.stack",
-                    "Catch": [
-                      {
-                        "ErrorEquals": [
-                          "States.ALL"
-                        ],
-                        "ResultPath": "$.error",
-                        "Next": "DescribeError"
-                      }
-                    ],
-                    "Next": "PollCheck"
-                  },
-                  "PollCheck": {
-                    "Type": "Choice",
-                    "Choices": [
-                      {
-                        "Variable": "$.stack.status",
-                        "StringEquals": "DELETE_COMPLETE",
-                        "Next": "Done"
-                      },
-                      {
-                        "Variable": "$.stack.status",
-                        "StringEquals": "DELETE_FAILED",
-                        "Next": "Failed"
-                      }
-                    ],
-                    "Default": "Wait"
-                  },
-                  "DescribeError": {
-                    "Type": "Choice",
-                    "Choices": [
-                      {
-                        "And": [
-                          {
-                            "Variable": "$.error.Cause",
-                            "IsPresent": true
-                          },
-                          {
-                            "Variable": "$.error.Cause",
-                            "StringMatches": "*does not exist*"
-                          }
-                        ],
-                        "Next": "Done"
-                      }
-                    ],
-                    "Default": "Failed"
-                  },
-                  "Failed": {
-                    "Type": "Pass",
-                    "Result": false,
-                    "End": true
-                  },
-                  "Done": {
-                    "Type": "Pass",
-                    "Result": true,
-                    "End": true
-                  },
-                  "MaybeDisableIngress": {
-                    "Type": "Choice",
-                    "Choices": [
-                      {
-                        "And": [
-                          {
-                            "Variable": "$.name",
-                            "StringEquals": "fixit-demo-ingress"
-                          },
-                          {
-                            "Variable": "$.disableRequested",
-                            "IsPresent": false
-                          }
-                        ],
-                        "Next": "DisableIngress"
-                      }
-                    ],
-                    "Default": "Delete"
-                  },
-                  "DisableIngress": {
-                    "Type": "Task",
-                    "Resource": {
-                      "Fn::Sub": "arn:${AWS::Partition}:states:::aws-sdk:cloudformation:updateStack"
-                    },
-                    "Parameters": {
-                      "StackName.$": "$.name",
-                      "UsePreviousTemplate": true,
-                      "Parameters": [
-                        {
-                          "ParameterKey": "DistributionEnabled",
-                          "ParameterValue": "false"
-                        },
-                        {
-                          "ParameterKey": "VpcId",
-                          "UsePreviousValue": true
-                        },
-                        {
-                          "ParameterKey": "PublicSubnetIds",
-                          "UsePreviousValue": true
-                        },
-                        {
-                          "ParameterKey": "AlbSecurityGroupId",
-                          "UsePreviousValue": true
-                        },
-                        {
-                          "ParameterKey": "OriginTokenSecretArn",
-                          "UsePreviousValue": true
-                        }
-                      ]
-                    },
-                    "ResultPath": null,
-                    "TimeoutSeconds": 30,
-                    "Retry": [
-                      {
-                        "ErrorEquals": [
-                          "States.TaskFailed"
-                        ],
-                        "IntervalSeconds": 3,
-                        "BackoffRate": 2,
-                        "MaxAttempts": 2
-                      }
-                    ],
-                    "Catch": [
-                      {
-                        "ErrorEquals": [
-                          "States.ALL"
-                        ],
-                        "ResultPath": "$.error",
-                        "Next": "CheckDisableError"
-                      }
-                    ],
-                    "Next": "MarkDisableRequested"
-                  },
-                  "MarkDisableRequested": {
-                    "Type": "Pass",
-                    "Result": true,
-                    "ResultPath": "$.disableRequested",
-                    "Next": "WaitBeforeDelete"
-                  },
-                  "CheckDisableError": {
-                    "Type": "Choice",
-                    "Choices": [
-                      {
-                        "And": [
-                          {
-                            "Variable": "$.error.Cause",
-                            "IsPresent": true
-                          },
-                          {
-                            "Variable": "$.error.Cause",
-                            "StringMatches": "*No updates are to be performed*"
-                          }
-                        ],
-                        "Next": "Delete"
-                      }
-                    ],
-                    "Default": "Failed"
-                  }
-                }
-              },
-              "ResultPath": "$.results",
-              "Next": "Summarize"
-            },
-            "Summarize": {
-              "Type": "Pass",
-              "Parameters": {
-                "failed.$": "States.ArrayContains($.results, false)"
-              },
-              "Next": "Finish"
-            },
-            "Finish": {
-              "Type": "Choice",
-              "Choices": [
-                {
-                  "Variable": "$.failed",
-                  "BooleanEquals": true,
-                  "Next": "ReviewFailures"
-                }
-              ],
-              "Default": "Done"
-            },
-            "ReviewFailures": {
-              "Type": "Fail",
-              "Error": "CleanupIncomplete",
-              "Cause": "Review execution history for failed stack cleanup."
-            },
-            "Done": {
-              "Type": "Succeed"
-            }
+        "DefinitionString": {
+          "Fn::Join": [
+            "\n",
+            [
+              "{",
+              "  \"StartAt\": \"Initialize\",",
+              "  \"TimeoutSeconds\": 14400,",
+              "  \"States\": {",
+              "    \"Initialize\": {",
+              "      \"Type\": \"Pass\",",
+              "      \"Result\": [",
+              "        \"fixit-demo-services\",",
+              "        \"fixit-demo-ingress\",",
+              "        \"fixit-demo-tasks\",",
+              "        \"fixit-demo-iam\",",
+              "        \"fixit-demo-postgres\",",
+              "        \"fixit-demo-attachments\",",
+              "        \"fixit-demo-logs\",",
+              "        \"fixit-demo-secrets\",",
+              "        \"fixit-demo-network\"",
+              "      ],",
+              "      \"ResultPath\": \"$.names\",",
+              "      \"Next\": \"DeleteStacks\"",
+              "    },",
+              "    \"DeleteStacks\": {",
+              "      \"Type\": \"Map\",",
+              "      \"ItemsPath\": \"$.names\",",
+              "      \"MaxConcurrency\": 1,",
+              "      \"ItemSelector\": {",
+              "        \"name.$\": \"$$.Map.Item.Value\"",
+              "      },",
+              "      \"ItemProcessor\": {",
+              "        \"ProcessorConfig\": {",
+              "          \"Mode\": \"INLINE\"",
+              "        },",
+              "        \"StartAt\": \"Describe\",",
+              "        \"States\": {",
+              "          \"Describe\": {",
+              "            \"Type\": \"Task\",",
+              "            \"Resource\": \"arn:${Partition}:states:::aws-sdk:cloudformation:describeStacks\",",
+              "            \"Parameters\": {",
+              "              \"StackName.$\": \"$.name\"",
+              "            },",
+              "            \"Retry\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.TaskFailed\"",
+              "                ],",
+              "                \"IntervalSeconds\": 3,",
+              "                \"BackoffRate\": 2,",
+              "                \"MaxAttempts\": 2",
+              "              }",
+              "            ],",
+              "            \"TimeoutSeconds\": 30,",
+              "            \"ResultSelector\": {",
+              "              \"status.$\": \"$.Stacks[0].StackStatus\"",
+              "            },",
+              "            \"ResultPath\": \"$.stack\",",
+              "            \"Catch\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.ALL\"",
+              "                ],",
+              "                \"ResultPath\": \"$.error\",",
+              "                \"Next\": \"DescribeError\"",
+              "              }",
+              "            ],",
+              "            \"Next\": \"Check\"",
+              "          },",
+              "          \"Check\": {",
+              "            \"Type\": \"Choice\",",
+              "            \"Choices\": [",
+              "              {",
+              "                \"Variable\": \"$.stack.status\",",
+              "                \"StringEquals\": \"DELETE_COMPLETE\",",
+              "                \"Next\": \"Done\"",
+              "              },",
+              "              {",
+              "                \"Variable\": \"$.stack.status\",",
+              "                \"StringEquals\": \"DELETE_IN_PROGRESS\",",
+              "                \"Next\": \"Wait\"",
+              "              },",
+              "              {",
+              "                \"Or\": [",
+              "                  {",
+              "                    \"Variable\": \"$.stack.status\",",
+              "                    \"StringEquals\": \"ROLLBACK_COMPLETE\"",
+              "                  },",
+              "                  {",
+              "                    \"Variable\": \"$.stack.status\",",
+              "                    \"StringEquals\": \"CREATE_FAILED\"",
+              "                  }",
+              "                ],",
+              "                \"Next\": \"Delete\"",
+              "              },",
+              "              {",
+              "                \"And\": [",
+              "                  {",
+              "                    \"Variable\": \"$.disableRequested\",",
+              "                    \"IsPresent\": true",
+              "                  },",
+              "                  {",
+              "                    \"Variable\": \"$.stack.status\",",
+              "                    \"StringEquals\": \"UPDATE_ROLLBACK_COMPLETE\"",
+              "                  }",
+              "                ],",
+              "                \"Next\": \"Failed\"",
+              "              },",
+              "              {",
+              "                \"Variable\": \"$.stack.status\",",
+              "                \"StringMatches\": \"*_IN_PROGRESS\",",
+              "                \"Next\": \"WaitBeforeDelete\"",
+              "              }",
+              "            ],",
+              "            \"Default\": \"MaybeDisableIngress\"",
+              "          },",
+              "          \"WaitBeforeDelete\": {",
+              "            \"Type\": \"Wait\",",
+              "            \"Seconds\": 30,",
+              "            \"Next\": \"Describe\"",
+              "          },",
+              "          \"Delete\": {",
+              "            \"Type\": \"Task\",",
+              "            \"Resource\": \"arn:${Partition}:states:::aws-sdk:cloudformation:deleteStack\",",
+              "            \"Parameters\": {",
+              "              \"StackName.$\": \"$.name\"",
+              "            },",
+              "            \"Retry\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.TaskFailed\"",
+              "                ],",
+              "                \"IntervalSeconds\": 3,",
+              "                \"BackoffRate\": 2,",
+              "                \"MaxAttempts\": 2",
+              "              }",
+              "            ],",
+              "            \"TimeoutSeconds\": 30,",
+              "            \"ResultPath\": null,",
+              "            \"Catch\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.ALL\"",
+              "                ],",
+              "                \"ResultPath\": \"$.error\",",
+              "                \"Next\": \"DescribeError\"",
+              "              }",
+              "            ],",
+              "            \"Next\": \"Wait\"",
+              "          },",
+              "          \"Wait\": {",
+              "            \"Type\": \"Wait\",",
+              "            \"Seconds\": 30,",
+              "            \"Next\": \"Poll\"",
+              "          },",
+              "          \"Poll\": {",
+              "            \"Type\": \"Task\",",
+              "            \"Resource\": \"arn:${Partition}:states:::aws-sdk:cloudformation:describeStacks\",",
+              "            \"Parameters\": {",
+              "              \"StackName.$\": \"$.name\"",
+              "            },",
+              "            \"Retry\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.TaskFailed\"",
+              "                ],",
+              "                \"IntervalSeconds\": 3,",
+              "                \"BackoffRate\": 2,",
+              "                \"MaxAttempts\": 2",
+              "              }",
+              "            ],",
+              "            \"TimeoutSeconds\": 30,",
+              "            \"ResultSelector\": {",
+              "              \"status.$\": \"$.Stacks[0].StackStatus\"",
+              "            },",
+              "            \"ResultPath\": \"$.stack\",",
+              "            \"Catch\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.ALL\"",
+              "                ],",
+              "                \"ResultPath\": \"$.error\",",
+              "                \"Next\": \"DescribeError\"",
+              "              }",
+              "            ],",
+              "            \"Next\": \"PollCheck\"",
+              "          },",
+              "          \"PollCheck\": {",
+              "            \"Type\": \"Choice\",",
+              "            \"Choices\": [",
+              "              {",
+              "                \"Variable\": \"$.stack.status\",",
+              "                \"StringEquals\": \"DELETE_COMPLETE\",",
+              "                \"Next\": \"Done\"",
+              "              },",
+              "              {",
+              "                \"Variable\": \"$.stack.status\",",
+              "                \"StringEquals\": \"DELETE_FAILED\",",
+              "                \"Next\": \"Failed\"",
+              "              }",
+              "            ],",
+              "            \"Default\": \"Wait\"",
+              "          },",
+              "          \"DescribeError\": {",
+              "            \"Type\": \"Choice\",",
+              "            \"Choices\": [",
+              "              {",
+              "                \"And\": [",
+              "                  {",
+              "                    \"Variable\": \"$.error.Cause\",",
+              "                    \"IsPresent\": true",
+              "                  },",
+              "                  {",
+              "                    \"Variable\": \"$.error.Cause\",",
+              "                    \"StringMatches\": \"*does not exist*\"",
+              "                  }",
+              "                ],",
+              "                \"Next\": \"Done\"",
+              "              }",
+              "            ],",
+              "            \"Default\": \"Failed\"",
+              "          },",
+              "          \"Failed\": {",
+              "            \"Type\": \"Pass\",",
+              "            \"Result\": false,",
+              "            \"End\": true",
+              "          },",
+              "          \"Done\": {",
+              "            \"Type\": \"Pass\",",
+              "            \"Result\": true,",
+              "            \"End\": true",
+              "          },",
+              "          \"MaybeDisableIngress\": {",
+              "            \"Type\": \"Choice\",",
+              "            \"Choices\": [",
+              "              {",
+              "                \"And\": [",
+              "                  {",
+              "                    \"Variable\": \"$.name\",",
+              "                    \"StringEquals\": \"fixit-demo-ingress\"",
+              "                  },",
+              "                  {",
+              "                    \"Variable\": \"$.disableRequested\",",
+              "                    \"IsPresent\": false",
+              "                  }",
+              "                ],",
+              "                \"Next\": \"DisableIngress\"",
+              "              }",
+              "            ],",
+              "            \"Default\": \"Delete\"",
+              "          },",
+              "          \"DisableIngress\": {",
+              "            \"Type\": \"Task\",",
+              "            \"Resource\": \"arn:${Partition}:states:::aws-sdk:cloudformation:updateStack\",",
+              "            \"Parameters\": {",
+              "              \"StackName.$\": \"$.name\",",
+              "              \"UsePreviousTemplate\": true,",
+              "              \"Parameters\": [",
+              "                {",
+              "                  \"ParameterKey\": \"DistributionEnabled\",",
+              "                  \"ParameterValue\": \"false\"",
+              "                },",
+              "                {",
+              "                  \"ParameterKey\": \"VpcId\",",
+              "                  \"UsePreviousValue\": true",
+              "                },",
+              "                {",
+              "                  \"ParameterKey\": \"PublicSubnetIds\",",
+              "                  \"UsePreviousValue\": true",
+              "                },",
+              "                {",
+              "                  \"ParameterKey\": \"AlbSecurityGroupId\",",
+              "                  \"UsePreviousValue\": true",
+              "                },",
+              "                {",
+              "                  \"ParameterKey\": \"OriginTokenSecretArn\",",
+              "                  \"UsePreviousValue\": true",
+              "                }",
+              "              ]",
+              "            },",
+              "            \"ResultPath\": null,",
+              "            \"TimeoutSeconds\": 30,",
+              "            \"Retry\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.TaskFailed\"",
+              "                ],",
+              "                \"IntervalSeconds\": 3,",
+              "                \"BackoffRate\": 2,",
+              "                \"MaxAttempts\": 2",
+              "              }",
+              "            ],",
+              "            \"Catch\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.ALL\"",
+              "                ],",
+              "                \"ResultPath\": \"$.error\",",
+              "                \"Next\": \"CheckDisableError\"",
+              "              }",
+              "            ],",
+              "            \"Next\": \"MarkDisableRequested\"",
+              "          },",
+              "          \"MarkDisableRequested\": {",
+              "            \"Type\": \"Pass\",",
+              "            \"Result\": true,",
+              "            \"ResultPath\": \"$.disableRequested\",",
+              "            \"Next\": \"WaitBeforeDelete\"",
+              "          },",
+              "          \"CheckDisableError\": {",
+              "            \"Type\": \"Choice\",",
+              "            \"Choices\": [",
+              "              {",
+              "                \"And\": [",
+              "                  {",
+              "                    \"Variable\": \"$.error.Cause\",",
+              "                    \"IsPresent\": true",
+              "                  },",
+              "                  {",
+              "                    \"Variable\": \"$.error.Cause\",",
+              "                    \"StringMatches\": \"*No updates are to be performed*\"",
+              "                  }",
+              "                ],",
+              "                \"Next\": \"Delete\"",
+              "              }",
+              "            ],",
+              "            \"Default\": \"Failed\"",
+              "          }",
+              "        }",
+              "      },",
+              "      \"ResultPath\": \"$.results\",",
+              "      \"Next\": \"Summarize\"",
+              "    },",
+              "    \"Summarize\": {",
+              "      \"Type\": \"Pass\",",
+              "      \"Parameters\": {",
+              "        \"failed.$\": \"States.ArrayContains($.results, false)\"",
+              "      },",
+              "      \"Next\": \"Finish\"",
+              "    },",
+              "    \"Finish\": {",
+              "      \"Type\": \"Choice\",",
+              "      \"Choices\": [",
+              "        {",
+              "          \"Variable\": \"$.failed\",",
+              "          \"BooleanEquals\": true,",
+              "          \"Next\": \"ReviewFailures\"",
+              "        }",
+              "      ],",
+              "      \"Default\": \"Done\"",
+              "    },",
+              "    \"ReviewFailures\": {",
+              "      \"Type\": \"Fail\",",
+              "      \"Error\": \"CleanupIncomplete\",",
+              "      \"Cause\": \"Review execution history for failed stack cleanup.\"",
+              "    },",
+              "    \"Done\": {",
+              "      \"Type\": \"Succeed\"",
+              "    }",
+              "  }",
+              "}"
+            ]
+          ]
+        },
+        "DefinitionSubstitutions": {
+          "Partition": {
+            "Ref": "AWS::Partition"
           }
         }
       }
