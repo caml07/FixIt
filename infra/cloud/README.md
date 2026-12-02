@@ -311,6 +311,56 @@ python3 -B infra/cloud/demo.py --account "$EXPECTED_AWS_ACCOUNT_ID" deploy \
   "${demo_args[@]}" --published-release "$release"
 ```
 
+### Recover from a rejected network parameter
+
+Inspect only the network stack after a `VpcCidr` validation failure:
+
+```sh
+aws cloudformation describe-stacks --stack-name fixit-demo-network --region us-east-1 \
+  --query 'Stacks[0].{Id:StackId,Status:StackStatus,Tags:Tags}'
+```
+
+If CloudFormation confirms the stack is absent, resume with
+`--published-release 8956adb2a33b503dca4056ed432c1d6abe497243` using the
+preflight and deploy commands above. A tagged, empty `REVIEW_IN_PROGRESS`
+stack can also be retried as a create after you confirm its prior change set
+is not running. If an empty review placeholder blocks preflight, or the
+network stack is `ROLLBACK_COMPLETE` with no remaining resources, set
+`network_id` to the exact ARN returned by the first command and inspect it:
+
+```sh
+aws cloudformation list-stack-resources --stack-name "$network_id" --region us-east-1
+aws cloudformation list-change-sets --stack-name "$network_id" --region us-east-1
+```
+
+Confirm the record belongs to this failed attempt and has no remaining
+resources or pending or executable change set. Only then run:
+
+```sh
+(
+  set -e
+  case "$network_id" in
+    arn:aws:cloudformation:us-east-1:322405786227:stack/fixit-demo-network/*) ;;
+    *) exit 1 ;;
+  esac
+  case "$(aws cloudformation describe-stacks --stack-name "$network_id" --region us-east-1 \
+    --query 'Stacks[0].StackStatus' --output text)" in
+    REVIEW_IN_PROGRESS|ROLLBACK_COMPLETE) ;;
+    *) exit 1 ;;
+  esac
+  test "$(aws cloudformation list-stack-resources --stack-name "$network_id" --region us-east-1 \
+    --query 'length(StackResourceSummaries[?ResourceStatus!=`"DELETE_COMPLETE"`])' --output json)" = 0
+  test "$(aws cloudformation list-change-sets --stack-name "$network_id" --region us-east-1 \
+    --query 'length(Summaries[?Status==`"CREATE_PENDING"` || Status==`"CREATE_IN_PROGRESS"` || ExecutionStatus==`"AVAILABLE"` || ExecutionStatus==`"EXECUTE_IN_PROGRESS"`])' --output json)" = 0
+  aws cloudformation delete-stack --stack-name "$network_id" --region us-east-1
+  aws cloudformation wait stack-delete-complete --stack-name "$network_id" --region us-east-1
+)
+```
+
+Stop for review if other resources remain or the stack has another
+status. The pinned release resume path verifies the existing expiry stack
+and uses the uploaded images and archive.
+
 ### Validate the rendered teardown workflow
 
 Run the AWS Step Functions syntax check from the reviewed checkout before

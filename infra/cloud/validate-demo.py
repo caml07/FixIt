@@ -6,6 +6,7 @@ import ast
 from copy import deepcopy
 import json
 from pathlib import Path
+import re
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -14,6 +15,8 @@ import demo
 HERE = Path(__file__).resolve().parent
 TEMPLATES = {name: json.loads((HERE / f"{file}.json").read_text(encoding="utf-8"))
              for name, file in demo.STACKS.items()}
+FOUNDATION_CIDR = json.loads((HERE.parent / "cloudformation" / "foundation.json").read_text(
+    encoding="utf-8"))["Resources"]["Vpc"]["Properties"]["CidrBlock"]
 
 
 def check(condition, message):
@@ -90,6 +93,16 @@ def validate_state_graph(definition):
     validate_scope(definition, "")
 
 
+def network_cidr_checks():
+    pattern = TEMPLATES["network"]["Parameters"]["VpcCidr"]["AllowedPattern"]
+    for cidr in (FOUNDATION_CIDR, "10.255.255.240/28", "172.16.0.0/16", "172.31.0.0/24", "192.168.1.0/24"):
+        check(re.fullmatch(pattern, cidr) is not None, f"VpcCidr must accept {cidr}")
+    for cidr in ("10.", "10.20.0.0", "10.256.0.0/16", "10.20.256.0/16", "10.20.0.256/16",
+                 "10.20.0.0/15", "10.20.0.0/29", "10.20.0.0/16extra", " 10.20.0.0/16",
+                 "172.15.0.0/16", "172.32.0.0/16", "192.169.0.0/16", "8.8.0.0/16", "fd00::/16"):
+        check(re.fullmatch(pattern, cidr) is None, f"VpcCidr must reject {cidr}")
+
+
 def template_checks():
     for file in HERE.glob("*.py"):
         ast.parse(file.read_text(encoding="utf-8"), str(file))
@@ -114,6 +127,7 @@ def template_checks():
                     walk(child)
 
         walk(template)
+    network_cidr_checks()
     expiry = TEMPLATES["expiry"]["Resources"]
     schedule = expiry["Expiry"]["Properties"]
     check(schedule["ScheduleExpression"] == demo.EXPRESSION and
@@ -224,6 +238,8 @@ def wiring_check(published_release=None):
         missing = set(p for p, model in TEMPLATES[key].get("Parameters", {}).items()
                       if "Default" not in model) - values.keys()
         check(not missing, f"{key}: missing inputs {missing}")
+        if key == "network":
+            check(values["VpcCidr"] == FOUNDATION_CIDR, "Use the foundation VPC CIDR without modification")
         result = {name: "test-" + name for name in TEMPLATES[key].get("Outputs", {})}
         if key == "ingress":
             result.update(CloudFrontDomainName="dexample.cloudfront.net",
@@ -239,8 +255,8 @@ def wiring_check(published_release=None):
                         blocklist_file=lambda _: None,
                         owned_stack=lambda key, **_k: {"StackStatus": "CREATE_COMPLETE", "StateMachineArn": "test-machine"}
                         if key == "expiry" and published_release else None, deploy=deploy,
-                        preflight=lambda *_: {key: "test-" + key for key in (
-                            "VpcCidr", "InternetGatewayId", "PublicSubnetBAz", "CloudFrontPrefixListId")},
+                        preflight=lambda *_: {"VpcCidr": FOUNDATION_CIDR, **{key: "test-" + key for key in (
+                            "InternetGatewayId", "PublicSubnetBAz", "CloudFrontPrefixListId")}},
                         verify_schedule=lambda _: events.append(("verified", None)),
                         image_uris=lambda *_: {f"{i}ImageDigestUri": "test-" + i for i in (
                             *demo.SERVICES, "Migration", "DbAdmin")},
