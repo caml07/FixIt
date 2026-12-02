@@ -7,10 +7,9 @@ if (!db.getSiblingDB("admin").auth(rootUsername, rootPassword)) {
   throw new Error("MongoDB root authentication failed");
 }
 
-const chatUser = db.getSiblingDB("fixit_chat").getUser(chatUsername);
-const hasChatWrite = chatUser?.roles.some(
-  (role) => role.role === "readWrite" && role.db === "fixit_chat",
-);
-if (!chatUser || !hasChatWrite) {
+const result = db.getSiblingDB("fixit_chat").runCommand({ usersInfo: chatUsername });
+const roles = result.users?.[0]?.roles;
+if (result.ok !== 1 || result.users?.length !== 1 ||
+    roles?.length !== 1 || roles[0].role !== "readWrite" || roles[0].db !== "fixit_chat") {
   throw new Error("MongoDB Chat application user is not initialized correctly");
 }

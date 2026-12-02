@@ -1,7 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const suffix = randomBytes(8).toString('hex');
@@ -9,9 +8,6 @@ const network = `fixit-auth-test-${suffix}`;
 const db = `fixit-auth-db-${suffix}`;
 const auth = `fixit-auth-app-${suffix}`;
 const secret = randomBytes(32).toString('hex');
-const scratch = mkdtempSync(join(tmpdir(), 'fixit-auth-image-'));
-const blocklist = join(scratch, 'blocklist.txt');
-writeFileSync(blocklist, 'Synthetic blocked password 38745\n', { mode: 0o644 });
 const run = (args, extra = {}) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 120000, ...extra }).trim();
 const sql = (text) => run(['exec', '-i', db, 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres'], { input: text });
 try {
@@ -31,10 +27,9 @@ try {
   for (const file of [...files, 'ops/postgres/runtime-roles.sql']) sql(readFileSync(file, 'utf8'));
   sql(`CREATE ROLE auth_test LOGIN PASSWORD '${secret}'; GRANT fixit_auth_runtime TO auth_test;`);
   run(['run', '-d', '--name', auth, '--network', network, '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--cpus', '0.25', '--memory', '512m', '--memory-swap', '512m',
-    '--mount', `type=bind,src=${blocklist.replaceAll('\\','/')},dst=/run/auth-blocklist.txt,readonly`,
     '-e', `AUTH_DATABASE_URL=postgresql://auth_test:${secret}@${db}:5432/postgres`, '-e', 'AUTH_PUBLIC_ORIGIN=https://auth.example.invalid',
     '-e', `AUTH_CSRF_KEY=${secret}`, '-e', `AUTH_TICKETS_SERVICE_TOKEN=${secret}`, '-e', `AUTH_CHAT_SERVICE_TOKEN=${randomBytes(32).toString('hex')}`,
-    '-e', 'AUTH_PASSWORD_BLOCKLIST_FILE=/run/auth-blocklist.txt', 'fixit-auth:local-check']);
+    '-e', 'AUTH_PASSWORD_BLOCKLIST_CONTENT=Synthetic blocked password 38745', 'fixit-auth:local-check']);
   let response;
   for (let i = 0; i < 90; i++) {
     try {
@@ -60,5 +55,4 @@ try {
 } finally {
   for (const name of [auth, db]) { try { run(['rm', '-f', name]); } catch {} }
   try { run(['network', 'rm', network]); } catch {}
-  rmSync(scratch, { recursive: true, force: true });
 }
