@@ -18,8 +18,14 @@ export function createJetStreamPublisher(config: NonNullable<ReturnType<typeof l
       try {
         connection ??= await connect({
           servers: config.endpoint,
-          token: config.token,
-          tls: config.tls ? {} : null,
+          ...("privateAuth" in config && config.privateAuth
+            ? {
+                user: config.privateAuth.user,
+                pass: config.privateAuth.pass,
+                inboxPrefix: "_INBOX.tickets",
+                tls: { ca: config.privateAuth.ca, handshakeFirst: true }
+              }
+            : { token: config.token, tls: config.tls ? {} : null }),
           timeout,
           reconnect: false,
           ignoreClusterUpdates: true

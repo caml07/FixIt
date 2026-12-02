@@ -1,0 +1,8 @@
+**
+!infra/
+!infra/cloud/
+!infra/cloud/mongo.Dockerfile
+!infra/cloud/mongo-entrypoint.sh
+!infra/cloud/mongo-healthcheck.js
+!infra/cloud/mongo-init/
+!infra/cloud/mongo-init/**

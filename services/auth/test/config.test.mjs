@@ -90,3 +90,17 @@ test("production password blocklist fails closed and preserves complete Unicode 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("inline secret blocklist validates entries without logging or file materialization", () => {
+  const original = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  try {
+    const blocklist = readPasswordBlocklist(undefined, "synthetic forbidden phrase\n");
+    assert.notEqual(passwordError("synthetic forbidden phrase", blocklist), null);
+    assert.throws(() => readPasswordBlocklist(undefined, " \n\t\n"));
+    assert.throws(() => readPasswordBlocklist("/tmp/list", "forbidden phrase"));
+  } finally {
+    if (original === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = original;
+  }
+});

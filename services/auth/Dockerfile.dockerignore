@@ -6,6 +6,8 @@
 !docs/
 !docs/database/
 !docs/database/schema.prisma
+!docs/database/migrations/
+!docs/database/migrations/**
 !services/
 !services/auth/
 !services/auth/src/

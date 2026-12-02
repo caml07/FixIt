@@ -101,3 +101,5 @@ de cualquier cambio. Referencias: [Fargate Pricing](https://aws.amazon.com/farga
 
 Este preflight deja preparados los artefactos de red y la configuración,
 no un runtime desplegable ni el cierre de G5.
+
+> Historical Cloudflare Tunnel preparation, superseded for the current demo candidate by [docs/023](../../docs/023.Temporary-AWS-Demo.md), which proposes NGINX behind CloudFront and an HTTPS ALB. This historical template is not the current deployment topology and must not be deployed as-is.

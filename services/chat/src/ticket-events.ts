@@ -52,7 +52,12 @@ const eventSchema = z.discriminatedUnion("type", [
   }),
 ]);
 export type TicketEvent = z.infer<typeof eventSchema>;
-export type BrokerConfig = { endpoint: string; token: string; tls: boolean };
+export type BrokerConfig = {
+  endpoint: string;
+  token: string;
+  tls: boolean;
+  privateAuth?: { user: string; pass: string; ca: string };
+};
 
 export function startTicketEvents(
   config: BrokerConfig,
@@ -84,8 +89,14 @@ export function startTicketEvents(
       try {
         connection = await connect({
           servers: config.endpoint,
-          token: config.token,
-          tls: config.tls ? {} : null,
+          ...(config.privateAuth
+            ? {
+                user: config.privateAuth.user,
+                pass: config.privateAuth.pass,
+                inboxPrefix: "_INBOX.chat",
+                tls: { ca: config.privateAuth.ca, handshakeFirst: true },
+              }
+            : { token: config.token, tls: config.tls ? {} : null }),
           timeout: 2000,
           reconnect: false,
         });
@@ -100,6 +111,7 @@ export function startTicketEvents(
           consumerInfo = await manager.consumers.info(stream, durable);
         } catch (error) {
           if (
+            config.privateAuth ||
             !(error instanceof JetStreamApiError) ||
             error.code !== JetStreamApiCodes.ConsumerNotFound
           )

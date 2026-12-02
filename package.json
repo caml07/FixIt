@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": { "node": ">=24.22.3 <25" },
   "scripts": {
     "db:validate": "prisma validate",
     "db:generate": "prisma generate",
@@ -32,6 +33,7 @@
     "zod": "4.6.7"
   },
   "overrides": {
+    "cross-spawn": "7.1.0",
     "@prisma/config": {
       "effect": "3.22.5"
     }

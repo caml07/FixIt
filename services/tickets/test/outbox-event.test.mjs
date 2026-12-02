@@ -17,6 +17,24 @@ test("outbox is opt-in and rejects ambiguous or unsafe broker configuration", ()
   assert.equal(loadOutboxConfig({ ...env, TICKETS_NATS_URL: "tls://example.test:4222" }).tls, true);
 });
 
+test("the private broker requires the Tickets identity, password and CA", () => {
+  const settings = {
+    TICKETS_DATABASE_URL: "local-test-fixture",
+    TICKETS_NATS_URL: "tls://nats.fixit.internal:4222",
+    TICKETS_NATS_USER: "tickets",
+    TICKETS_NATS_TOKEN: randomUUID(),
+    TICKETS_NATS_CA_PEM: "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----",
+  };
+  assert.deepEqual(loadOutboxConfig(settings).privateAuth, {
+    user: "tickets",
+    pass: settings.TICKETS_NATS_TOKEN,
+    ca: settings.TICKETS_NATS_CA_PEM,
+  });
+  assert.throws(() => loadOutboxConfig({ ...settings, TICKETS_NATS_USER: "chat" }));
+  assert.throws(() => loadOutboxConfig({ ...settings, TICKETS_NATS_CA_PEM: undefined }));
+  assert.throws(() => loadOutboxConfig({ ...settings, TICKETS_NATS_TOKEN: undefined }));
+});
+
 test("only the contracted outbox envelope and payload can reach JetStream", () => {
   const id = randomUUID();
   const ticketId = randomUUID();

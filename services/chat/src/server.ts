@@ -24,6 +24,7 @@ import {
 
 export type ChatOptions = {
   mongoUri: string;
+  mongoTlsCAFile?: string;
   authUrl: string;
   ticketsUrl: string;
   serviceToken: string;
@@ -36,7 +37,7 @@ export type ChatOptions = {
   broker?: BrokerConfig;
 };
 export async function startChat(options: ChatOptions) {
-  const store = await openStore(options.mongoUri);
+  const store = await openStore(options.mongoUri, options.mongoTlsCAFile);
   const access = permissions({
     ...options,
     timeoutMs: options.timeoutMs ?? 3000,

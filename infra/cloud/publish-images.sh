@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Intentionally never used from an uncommitted working tree or by this task.
+if [[ "${1:-}" != "--publish" ]]; then
+  echo "Refusing: pass --publish only after review and explicit release approval." >&2
+  exit 2
+fi
+for name in EXPECTED_AWS_ACCOUNT_ID AWS_REGION FOUNDATION_STACK; do
+  [[ -n "${!name:-}" ]] || { echo "Set $name outside the repository." >&2; exit 2; }
+done
+[[ "$EXPECTED_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "Invalid expected account ID." >&2; exit 2; }
+branch="$(git branch --show-current)"
+[[ "$branch" == "cloud/temporary-fargate-demo" ]] || { echo "Unexpected release branch: $branch" >&2; exit 2; }
+[[ -z "$(git status --porcelain)" ]] || { echo "Release requires a clean, reviewed commit." >&2; exit 2; }
+release="$(git rev-parse HEAD)"
+[[ "$release" =~ ^[0-9a-f]{40}$ ]] || { echo "Cannot identify release commit." >&2; exit 2; }
+account="$(aws sts get-caller-identity --query Account --output text --region "$AWS_REGION")"
+[[ "$account" == "$EXPECTED_AWS_ACCOUNT_ID" ]] || { echo "AWS account mismatch; no publish performed." >&2; exit 2; }
+echo "About to publish FixIt commit $release to account $account in $AWS_REGION."
+read -r -p "Type the 12-digit account ID to confirm: " confirmed
+[[ "$confirmed" == "$account" ]] || { echo "Confirmation mismatch." >&2; exit 2; }
+
+repo_uri() {
+  local output="$1"
+  aws cloudformation describe-stacks --stack-name "$FOUNDATION_STACK" --region "$AWS_REGION" \
+    --query "Stacks[0].Outputs[?OutputKey=='${output}'].OutputValue | [0]" --output text
+}
+auth_repo="$(repo_uri AuthRepositoryUri)"
+tickets_repo="$(repo_uri TicketsRepositoryUri)"
+chat_repo="$(repo_uri ChatRepositoryUri)"
+edge_repo="$(repo_uri EdgeRepositoryUri)"
+for uri in "$auth_repo" "$tickets_repo" "$chat_repo" "$edge_repo"; do
+  [[ "$uri" == "$account.dkr.ecr.$AWS_REGION.amazonaws.com/"* ]] || { echo "Unexpected ECR repository output." >&2; exit 2; }
+done
+web_bucket="$(repo_uri ReleaseBucketName)"
+[[ -n "$web_bucket" && "$web_bucket" != "None" && "$web_bucket" != "null" ]] || {
+  echo "Foundation has no ReleaseBucketName output." >&2
+  exit 2
+}
+aws s3api head-bucket --bucket "$web_bucket" --region "$AWS_REGION" >/dev/null
+tag="$release"
+registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry"
+docker buildx inspect --bootstrap >/dev/null
+platform=linux/amd64
+build_push() {
+  local repository="$1" dockerfile="$2" image_tag="${3:-$tag}" context="${4:-.}"
+  shift 4
+  if aws ecr describe-images --repository-name "${repository#*/}" \
+    --image-ids "imageTag=$image_tag" --region "$AWS_REGION" >/dev/null 2>&1; then
+    printf 'Reusing immutable image %s:%s\n' "$repository" "$image_tag"
+    return
+  fi
+  docker buildx build --platform "$platform" --provenance=true --sbom=true \
+    --file "$dockerfile" --tag "$repository:$image_tag" --push "$@" "$context"
+}
+build_push "$auth_repo" services/auth/Dockerfile "$tag" .
+build_push "$auth_repo" services/auth/Dockerfile "$tag-migrate" . --target migrate
+build_push "$auth_repo" infra/cloud/db-admin.Dockerfile "$tag-db-admin" .
+build_push "$tickets_repo" services/tickets/Dockerfile "$tag" services/tickets
+build_push "$chat_repo" services/chat/Dockerfile "$tag" services/chat
+build_push "$chat_repo" infra/cloud/mongo.Dockerfile "$tag-mongo" .
+build_push "$chat_repo" infra/cloud/nats.Dockerfile "$tag-nats" .
+build_push "$edge_repo" infra/cloud/edge.Dockerfile "$tag" .
+
+scratch="$(mktemp -d /tmp/fixit-release.XXXXXXXX)"
+trap 'rm -rf -- "$scratch"' EXIT
+docker buildx build --platform "$platform" --target web-export --output "type=local,dest=$scratch/web" \
+  --file infra/cloud/edge.Dockerfile .
+prefix="releases/fixit/$release/web"
+aws s3 sync "$scratch/web/assets" "s3://${web_bucket}/$prefix/assets" \
+  --cache-control 'public,max-age=31536000,immutable' --region "$AWS_REGION"
+aws s3 sync "$scratch/web" "s3://${web_bucket}/$prefix" --exclude 'assets/*' --exclude index.html \
+  --cache-control 'no-cache' --region "$AWS_REGION"
+aws s3 sync "$scratch/web" "s3://${web_bucket}/$prefix" --exclude '*' --include index.html \
+  --content-type text/html --cache-control 'no-cache,no-store,must-revalidate' --region "$AWS_REGION"
+printf 'Published candidate %s. Record immutable application, Mongo and NATS image digests from ECR before creating task definitions.\n' "$release"

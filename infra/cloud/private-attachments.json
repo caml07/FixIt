@@ -1,0 +1,29 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Private retained evidence bucket for the Tickets S3 adapter; no public or presigned access.",
+  "Resources": {
+    "AttachmentsBucket": {
+      "Type": "AWS::S3::Bucket", "DeletionPolicy": "Retain", "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "VersioningConfiguration": { "Status": "Enabled" },
+        "PublicAccessBlockConfiguration": { "BlockPublicAcls": true, "BlockPublicPolicy": true, "IgnorePublicAcls": true, "RestrictPublicBuckets": true },
+        "BucketEncryption": { "ServerSideEncryptionConfiguration": [{ "ServerSideEncryptionByDefault": { "SSEAlgorithm": "AES256" } }] },
+        "OwnershipControls": { "Rules": [{ "ObjectOwnership": "BucketOwnerEnforced" }] },
+        "Tags": [{ "Key": "Project", "Value": "FixIt" }, { "Key": "Purpose", "Value": "PrivateTicketEvidence" }, { "Key": "DataClass", "Value": "SyntheticDemoEvidence" }]
+      }
+    },
+    "AttachmentsBucketPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "Bucket": { "Ref": "AttachmentsBucket" },
+        "PolicyDocument": { "Version": "2012-10-17", "Statement": [
+          { "Sid": "DenyInsecureTransport", "Effect": "Deny", "Principal": "*", "Action": "s3:*", "Resource": [{ "Fn::GetAtt": ["AttachmentsBucket", "Arn"] }, { "Fn::Sub": "${AttachmentsBucket.Arn}/*" }], "Condition": { "Bool": { "aws:SecureTransport": "false" } } },
+          { "Sid": "DenyPublicAclMutation", "Effect": "Deny", "Principal": "*", "Action": ["s3:PutObjectAcl", "s3:PutBucketAcl"], "Resource": [{ "Fn::GetAtt": ["AttachmentsBucket", "Arn"] }, { "Fn::Sub": "${AttachmentsBucket.Arn}/*" }] }
+        ] }
+      }
+    }
+  },
+  "Outputs": { "AttachmentsBucketName": { "Value": { "Ref": "AttachmentsBucket" } }, "AttachmentsBucketArn": { "Value": { "Fn::GetAtt": ["AttachmentsBucket", "Arn"] } }, "AttachmentObjectPrefix": { "Value": "attachments/" } }
+}

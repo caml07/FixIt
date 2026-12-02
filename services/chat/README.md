@@ -63,7 +63,7 @@ npm audit --audit-level=high
 
 El runner verifica persistencia tras reiniciar Chat, reintentos concurrentes, conflicto por texto cambiado, revocacion, reasignacion en vuelo, BOLA, limites compartidos por usuario, UTF-8, paginacion, estados de lectura, Origin y caida de dependencias. No reemplaza pruebas con Auth/Tickets reales.
 
-Configuracion de Chat: `MONGO_URI`, `AUTH_URL`, `TICKETS_URL`, `CHAT_SERVICE_TOKEN`, `PUBLIC_ORIGIN`; opcionales `PORT=4000`, `CHAT_SEND_LIMIT=30`, `CHAT_READ_LIMIT=120`, `INTERNAL_TIMEOUT_MS=3000`. Tokens fuera de Git salvo fixtures. Ventana de limites: 60 segundos, un proceso. Solo transporte WebSocket; el futuro cliente debe usar `transports: ['websocket']`.
+Configuracion local de Chat: `MONGO_URI`, `AUTH_URL`, `TICKETS_URL`, `CHAT_SERVICE_TOKEN`, `PUBLIC_ORIGIN`; opcionales `PORT=4000`, `CHAT_SEND_LIMIT=30`, `CHAT_READ_LIMIT=120`, `INTERNAL_TIMEOUT_MS=3000`. La configuracion de ECS usa `MONGO_HOST`, `MONGO_PORT`, `MONGO_DATABASE`, `MONGO_USERNAME`, `MONGO_PASSWORD` y `MONGO_TLS_CA_PEM`, inyectados mediante Secrets Manager/IAM. Chat construye el URI con credenciales codificadas, exige TLS y valida el host contra la CA privada; la CA se escribe con permisos privados a un directorio temporal y se elimina al apagar o si falla el arranque. No se permiten flags para omitir la validacion TLS. Tokens y contraseñas fuera de Git salvo fixtures. Ventana de limites: 60 segundos, un proceso. Solo transporte WebSocket; el futuro cliente debe usar `transports: ['websocket']`.
 
 ## Parar
 
@@ -127,3 +127,12 @@ Verificado localmente el 28 nov 2026 con Auth `37ffc4f`, Tickets
 Limites: se verifica la integracion de controladores y permisos, no el
 arranque productivo completo, NGINX/Cloudflare, navegador, JetStream ni
 recuperacion de su proyeccion. No se usaron bases compartidas ni AWS.
+
+
+## Cloud configuration candidate
+
+The temporary candidate builds from the official MongoDB `8.0.38-noble` image as a private Fargate task, with no persistent volume. The Mongo leaf certificate must have SAN `mongo.fixit.internal` and `127.0.0.1`; the DNS SAN serves Chat, while the loopback IP SAN lets the TLS-verified, loopback-only initialization process create the first root user. Bootstrap binds only to loopback, requires TLS and enables authentication; MongoDB's localhost exception permits creation of the first root user only while no users exist. The initializer then authenticates as root, creates the Chat user, verifies its role, shuts down the bootstrap listener and starts the final `requireTLS`/`--auth` listener. The `fixit_chat_app` database user receives only `readWrite` on `fixit_chat`. Root and application passwords, CA, server certificate and server key come from separate Secrets Manager values, and ECS execution-role policies receive only the Mongo secret ARNs. The security group permits Mongo port 27017 only from Chat.
+
+The task has no EFS volume, so all database files live on Fargate's task-scoped ephemeral storage and are lost when ECS replaces the task. Mongo starts with desired count zero; populate the certificate secrets and review the generated credentials before starting Mongo, wait for it to become healthy, then start Chat. This is synthetic demonstration storage, not a durable database.
+
+The Chat image and tests have not been run against this Mongo image in this Windows environment. The Docker Linux engine is unavailable; WSL access was denied. Typechecking, package tests, image build and CloudFormation semantic validation remain pending. The official Mongo image tag and architecture configuration are recorded in [the temporary AWS readiness page](../../docs/023.Temporary-AWS-Demo.md).

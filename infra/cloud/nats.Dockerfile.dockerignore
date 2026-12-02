@@ -1,0 +1,11 @@
+**
+!services/
+!services/chat/
+!services/chat/package.json
+!services/chat/package-lock.json
+!infra/
+!infra/cloud/
+!infra/cloud/nats.Dockerfile
+!infra/cloud/nats.conf
+!infra/cloud/nats-start.mjs
+!infra/cloud/nats-health.mjs

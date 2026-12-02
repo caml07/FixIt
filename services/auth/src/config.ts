@@ -21,6 +21,12 @@ const schema = z.object({
   AUTH_IDLE_SESSION_SECONDS: z.coerce.number().int().min(1).max(86400).default(IDLE_SECONDS),
   AUTH_TEMPORARY_SESSION_SECONDS: z.coerce.number().int().min(1).max(3600).default(TEMPORARY_SECONDS),
   AUTH_PASSWORD_BLOCKLIST_FILE: z.string().min(1).optional(),
+  AUTH_PASSWORD_BLOCKLIST_CONTENT: z
+    .string()
+    .min(1)
+    .max(65_536)
+    .refine((value) => Buffer.byteLength(value, "utf8") <= 65_536)
+    .optional(),
 });
 
 export function readAuthConfig() {
@@ -30,15 +36,30 @@ export function readAuthConfig() {
   if (config.AUTH_TICKETS_SERVICE_TOKEN === config.AUTH_CHAT_SERVICE_TOKEN) {
     throw new Error("Distinct internal service credentials are required.");
   }
+  if (
+    (config.AUTH_PASSWORD_BLOCKLIST_FILE &&
+      config.AUTH_PASSWORD_BLOCKLIST_CONTENT !== undefined) ||
+    (process.env.NODE_ENV === "production" &&
+      !config.AUTH_PASSWORD_BLOCKLIST_FILE &&
+      config.AUTH_PASSWORD_BLOCKLIST_CONTENT === undefined)
+  ) {
+    throw new Error("Exactly one production password blocklist source is required.");
+  }
   return config;
 }
 
-export function readPasswordBlocklist(path: string | undefined): ReadonlySet<string> {
-  if (!path) {
+export function readPasswordBlocklist(
+  path: string | undefined,
+  inlineContents?: string,
+): ReadonlySet<string> {
+  if (!path && inlineContents === undefined) {
     if (process.env.NODE_ENV === "production") throw new Error("AUTH_PASSWORD_BLOCKLIST_FILE required in production.");
     return new Set();
   }
-  const contents = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path));
+  if (path && inlineContents !== undefined) {
+    throw new Error("Configure only one password blocklist source.");
+  }
+  const contents = inlineContents ?? new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path!));
   const entries = new Set(contents.split(/\r?\n/).filter(Boolean).map((entry) => cleanPassword(entry).toLowerCase()));
   let hasUsableEntry = false;
   for (const entry of entries) {

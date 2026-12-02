@@ -3,9 +3,10 @@ import mongoose from "mongoose";
 import { ChatError, cursor, type Message, message } from "./contracts.js";
 import { projections } from "./projection.js";
 
-export async function openStore(uri: string) {
+export async function openStore(uri: string, mongoTlsCAFile?: string) {
   const connection = await mongoose
     .createConnection(uri, {
+      ...(mongoTlsCAFile ? { tlsCAFile: mongoTlsCAFile } : {}),
       serverSelectionTimeoutMS: 3000,
       socketTimeoutMS: 3000,
       bufferCommands: false,

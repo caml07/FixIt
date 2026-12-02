@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { createApp } from "./app.js";
 import { loadConfig, loadOutboxConfig } from "./config.js";
 import { openOutboxDatabase, openTicketsDatabase } from "./database.js";
-import { FileAttachmentStorage } from "./attachment-storage.js";
+import { createAttachmentStorage } from "./attachment-storage.js";
 import { createJetStreamPublisher } from "./jetstream-publisher.js";
 import { startOutboxWorker } from "./outbox-worker.js";
 
@@ -55,7 +55,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const chatServiceToken = configuredChatToken && configuredChatToken.length >= 32 ? configuredChatToken : undefined;
   const database = databaseUrl && authUrl && serviceToken ? openTicketsDatabase(databaseUrl) : undefined;
   const attachmentDirectory = process.env.TICKETS_ATTACHMENT_DIRECTORY;
-  const attachmentStorage = attachmentDirectory ? new FileAttachmentStorage(attachmentDirectory) : undefined;
+  const attachmentBucket = process.env.TICKETS_ATTACHMENT_BUCKET;
+  const attachmentStorage = createAttachmentStorage({ directory: attachmentDirectory, bucket: attachmentBucket });
   const dependencies = database && authUrl && serviceToken ? { database, authUrl, serviceToken, publicOrigin, chatServiceToken, attachmentStorage } : undefined;
   const server = createServer(createApp(() => false, dependencies));
   const outboxPool = outboxConfig && databaseUrl ? openOutboxDatabase(databaseUrl) : undefined;

@@ -1,0 +1,345 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Short-retention logs and ECS CPU alarms for the temporary FixIt demo.",
+  "Parameters": {
+    "ClusterName": {
+      "Type": "String"
+    },
+    "AuthServiceName": {
+      "Type": "String",
+      "Default": "fixit-auth"
+    },
+    "TicketsServiceName": {
+      "Type": "String",
+      "Default": "fixit-tickets"
+    },
+    "ChatServiceName": {
+      "Type": "String",
+      "Default": "fixit-chat"
+    },
+    "EdgeServiceName": {
+      "Type": "String",
+      "Default": "fixit-edge"
+    },
+    "LogRetentionDays": {
+      "Type": "Number",
+      "Default": 7,
+      "AllowedValues": [
+        1,
+        3,
+        5,
+        7,
+        14
+      ]
+    }
+  },
+  "Resources": {
+    "AuthLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "LogGroupName": "/fixit/demo/auth",
+        "RetentionInDays": {
+          "Ref": "LogRetentionDays"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      },
+      "UpdateReplacePolicy": "Retain"
+    },
+    "TicketsLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "LogGroupName": "/fixit/demo/tickets",
+        "RetentionInDays": {
+          "Ref": "LogRetentionDays"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      },
+      "UpdateReplacePolicy": "Retain"
+    },
+    "ChatLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "LogGroupName": "/fixit/demo/chat",
+        "RetentionInDays": {
+          "Ref": "LogRetentionDays"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      },
+      "UpdateReplacePolicy": "Retain"
+    },
+    "EdgeLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "LogGroupName": "/fixit/demo/edge",
+        "RetentionInDays": {
+          "Ref": "LogRetentionDays"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      },
+      "UpdateReplacePolicy": "Retain"
+    },
+    "AuthCpuAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmDescription": "FixIt temporary Auth CPU above 80 percent for five minutes",
+        "Namespace": "AWS/ECS",
+        "MetricName": "CPUUtilization",
+        "Dimensions": [
+          {
+            "Name": "ClusterName",
+            "Value": {
+              "Ref": "ClusterName"
+            }
+          },
+          {
+            "Name": "ServiceName",
+            "Value": {
+              "Ref": "AuthServiceName"
+            }
+          }
+        ],
+        "Statistic": "Average",
+        "Period": 60,
+        "EvaluationPeriods": 5,
+        "Threshold": 80,
+        "ComparisonOperator": "GreaterThanThreshold",
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "TicketsCpuAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmDescription": "FixIt temporary Tickets CPU above 80 percent for five minutes",
+        "Namespace": "AWS/ECS",
+        "MetricName": "CPUUtilization",
+        "Dimensions": [
+          {
+            "Name": "ClusterName",
+            "Value": {
+              "Ref": "ClusterName"
+            }
+          },
+          {
+            "Name": "ServiceName",
+            "Value": {
+              "Ref": "TicketsServiceName"
+            }
+          }
+        ],
+        "Statistic": "Average",
+        "Period": 60,
+        "EvaluationPeriods": 5,
+        "Threshold": 80,
+        "ComparisonOperator": "GreaterThanThreshold",
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "ChatCpuAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmDescription": "FixIt temporary Chat CPU above 80 percent for five minutes",
+        "Namespace": "AWS/ECS",
+        "MetricName": "CPUUtilization",
+        "Dimensions": [
+          {
+            "Name": "ClusterName",
+            "Value": {
+              "Ref": "ClusterName"
+            }
+          },
+          {
+            "Name": "ServiceName",
+            "Value": {
+              "Ref": "ChatServiceName"
+            }
+          }
+        ],
+        "Statistic": "Average",
+        "Period": 60,
+        "EvaluationPeriods": 5,
+        "Threshold": 80,
+        "ComparisonOperator": "GreaterThanThreshold",
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "EdgeCpuAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmDescription": "FixIt temporary edge CPU above 80 percent for five minutes",
+        "Namespace": "AWS/ECS",
+        "MetricName": "CPUUtilization",
+        "Dimensions": [
+          {
+            "Name": "ClusterName",
+            "Value": {
+              "Ref": "ClusterName"
+            }
+          },
+          {
+            "Name": "ServiceName",
+            "Value": {
+              "Ref": "EdgeServiceName"
+            }
+          }
+        ],
+        "Statistic": "Average",
+        "Period": 60,
+        "EvaluationPeriods": 5,
+        "Threshold": 80,
+        "ComparisonOperator": "GreaterThanThreshold",
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "MongoLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "LogGroupName": "/fixit/demo/mongo",
+        "RetentionInDays": {
+          "Ref": "LogRetentionDays"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      },
+      "UpdateReplacePolicy": "Retain"
+    },
+    "NatsLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "LogGroupName": "/fixit/demo/nats",
+        "RetentionInDays": {
+          "Ref": "LogRetentionDays"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      },
+      "UpdateReplacePolicy": "Retain"
+    },
+    "MigrationLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "LogGroupName": "/fixit/demo/migration",
+        "RetentionInDays": {
+          "Ref": "LogRetentionDays"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      },
+      "UpdateReplacePolicy": "Retain"
+    },
+    "DbAdminLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "LogGroupName": "/fixit/demo/db-admin",
+        "RetentionInDays": {
+          "Ref": "LogRetentionDays"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      },
+      "UpdateReplacePolicy": "Retain"
+    }
+  },
+  "Outputs": {
+    "AuthLogGroup": {
+      "Value": {
+        "Ref": "AuthLogs"
+      }
+    },
+    "TicketsLogGroup": {
+      "Value": {
+        "Ref": "TicketsLogs"
+      }
+    },
+    "ChatLogGroup": {
+      "Value": {
+        "Ref": "ChatLogs"
+      }
+    },
+    "EdgeLogGroup": {
+      "Value": {
+        "Ref": "EdgeLogs"
+      }
+    },
+    "MongoLogGroup": {
+      "Value": {
+        "Ref": "MongoLogs"
+      }
+    }
+  }
+}

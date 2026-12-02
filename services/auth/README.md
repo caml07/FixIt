@@ -174,3 +174,7 @@ corregida y compatible. Fuente: https://github.com/advisories/GHSA-7589-6fvf-x4p
 ## Evidencia
 
 [019](../../docs/019.Local-Verification.md) conserva el corte integrado. [Manual anterior completo](https://github.com/caml07/FixIt/blob/6c5137a/services/auth/README.md) conserva evidencia del 23 nov, pruebas opcionales, límites y resultados históricos. No se declara G4 PASS ni despliegue Cloud.
+
+## Temporary Fargate configuration note
+
+The cloud candidate pins Auth to Node 24.22.3 and supports AUTH_PASSWORD_BLOCKLIST_CONTENT as an alternative to a mounted file because ECS Secrets Manager injection supplies an environment value. Production still requires exactly one valid blocklist source. Content is bounded to 64 KiB and must be supplied as a secret; this does not replace approval and review of the actual denylist corpus. Container behavior remains unverified in this worktree.

@@ -115,3 +115,10 @@ docker -H npipe:////./pipe/dockerDesktopLinuxEngine ps -a --filter label=fixit.t
 ```
 
 Identify the exact test run by its unique `fixit-tickets-test-...` name and matching `fixit.tickets.test` label. After verifying ownership, remove only that container by ID with `docker -H npipe:////./pipe/dockerDesktopLinuxEngine rm -f <container-id>`. Check again after Docker has settled if the create operation timed out.
+
+
+## Attachment storage configuration
+
+Local development continues to use `TICKETS_ATTACHMENT_DIRECTORY` with an absolute private directory. Cloud tasks may instead set `TICKETS_ATTACHMENT_BUCKET`; the service rejects configuration that sets both. The S3 adapter uses the task role credential chain, writes only UUID keys under `attachments/`, requests AES256 server-side encryption, and checks object length before streaming a download. It does not make the bucket public or create bucket policies. The Tickets task role is restricted to `attachments/*` in the configured bucket.
+
+The S3 client is created only when `TICKETS_ATTACHMENT_BUCKET` is configured. Tests inject a fake S3 command client and never access AWS. The cloud adapter's persistence and IAM behavior still require validation in an authorized AWS environment. See [the temporary AWS readiness page](../../docs/023.Temporary-AWS-Demo.md).

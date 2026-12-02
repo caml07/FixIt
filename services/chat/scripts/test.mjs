@@ -32,7 +32,7 @@ try {
         name,
         "-p",
         `127.0.0.1:${port}:27017`,
-        "docker.io/library/mongo:8.0",
+        "docker.io/library/mongo:8.0.38-noble",
       ],
       { stdio: "pipe" },
     );
@@ -93,6 +93,8 @@ try {
           ]
         : []),
       "test/chat.test.ts",
+      "test/config.test.ts",
+      "test/mongo-ca.test.ts",
       "test/ticket-events.test.ts",
     ],
     { stdio: "inherit", env: process.env },

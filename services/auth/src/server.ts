@@ -5,7 +5,10 @@ import { openAuthDatabase } from "./db.ts";
 import { createReadinessProbe } from "./readiness.ts";
 
 const config = readAuthConfig();
-const passwordBlocklist = readPasswordBlocklist(config.AUTH_PASSWORD_BLOCKLIST_FILE);
+const passwordBlocklist = readPasswordBlocklist(
+  config.AUTH_PASSWORD_BLOCKLIST_FILE,
+  config.AUTH_PASSWORD_BLOCKLIST_CONTENT,
+);
 const db = openAuthDatabase(config.AUTH_DATABASE_URL);
 await db.$connect();
 

@@ -1,0 +1,1219 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Temporary FixIt app network; deploy only with a reviewed change set and short-lived cost approval.",
+  "Parameters": {
+    "VpcId": {
+      "Type": "AWS::EC2::VPC::Id"
+    },
+    "VpcCidr": {
+      "Type": "String",
+      "AllowedPattern": "^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)"
+    },
+    "InternetGatewayId": {
+      "Type": "String",
+      "AllowedPattern": "^igw-[a-f0-9]+$"
+    },
+    "FoundationPublicSubnetA": {
+      "Type": "AWS::EC2::Subnet::Id"
+    },
+    "AppRouteTableId": {
+      "Type": "String"
+    },
+    "CloudFrontPrefixListId": {
+      "Type": "String",
+      "Description": "Exact regional AWS managed CloudFront origin-facing prefix list ID; discover and review before stack creation."
+    },
+    "PublicSubnetBAz": {
+      "Type": "String"
+    }
+  },
+  "Resources": {
+    "PublicSubnetB": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "CidrBlock": "10.20.2.0/24",
+        "AvailabilityZone": {
+          "Ref": "PublicSubnetBAz"
+        },
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      }
+    },
+    "PublicBRouteTable": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        }
+      }
+    },
+    "PublicBInternetRoute": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "PublicBRouteTable"
+        },
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "GatewayId": {
+          "Ref": "InternetGatewayId"
+        }
+      }
+    },
+    "PublicBAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "PublicSubnetB"
+        },
+        "RouteTableId": {
+          "Ref": "PublicBRouteTable"
+        }
+      }
+    },
+    "NatEip": {
+      "Type": "AWS::EC2::EIP",
+      "Properties": {
+        "Domain": "vpc",
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      }
+    },
+    "NatGateway": {
+      "Type": "AWS::EC2::NatGateway",
+      "DependsOn": "PublicBInternetRoute",
+      "Properties": {
+        "AllocationId": {
+          "Fn::GetAtt": [
+            "NatEip",
+            "AllocationId"
+          ]
+        },
+        "SubnetId": {
+          "Ref": "FoundationPublicSubnetA"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      }
+    },
+    "AppDefaultRoute": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "AppRouteTableId"
+        },
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "NatGatewayId": {
+          "Ref": "NatGateway"
+        }
+      }
+    },
+    "PrivateNamespace": {
+      "Type": "AWS::ServiceDiscovery::PrivateDnsNamespace",
+      "Properties": {
+        "Name": "fixit.internal",
+        "Vpc": {
+          "Ref": "VpcId"
+        },
+        "Properties": {
+          "DnsProperties": {
+            "SOA": {
+              "TTL": 30
+            }
+          }
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          }
+        ]
+      }
+    },
+    "AlbSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "HTTPS ingress only from CloudFront origin-facing edge",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 8080,
+            "ToPort": 8080,
+            "DestinationSecurityGroupId": {
+              "Fn::GetAtt": [
+                "EdgeSecurityGroup",
+                "GroupId"
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          }
+        ]
+      }
+    },
+    "EdgeSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Private NGINX edge; only ALB ingress",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0",
+            "Description": "ECR image pull and CloudWatch Logs from the task ENI"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          }
+        ]
+      }
+    },
+    "AuthSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Private Auth API; only edge and internal service ingress",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          }
+        ]
+      }
+    },
+    "TicketsSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Private Tickets API and outbox worker",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          }
+        ]
+      }
+    },
+    "ChatSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Private Chat HTTP and Socket.IO service",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          }
+        ]
+      }
+    },
+    "DatabaseSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Private PostgreSQL only from Auth and Tickets task security groups",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "127.0.0.1/32",
+            "Description": "Suppress EC2 default outbound access; application replies are stateful"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          }
+        ]
+      }
+    },
+    "MigrationSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "One-shot migration network identity; no inbound traffic",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemoMigration"
+          }
+        ]
+      }
+    },
+    "AlbFromCloudFront": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "AlbSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 443,
+        "ToPort": 443,
+        "SourcePrefixListId": {
+          "Ref": "CloudFrontPrefixListId"
+        }
+      }
+    },
+    "EdgeFromAlb": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "EdgeSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 8080,
+        "ToPort": 8080,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "AlbSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "EdgeToAuth": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "EdgeSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "AuthSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "AuthFromEdge": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "AuthSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "EdgeSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "EdgeToTickets": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "EdgeSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3002,
+        "ToPort": 3002,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "TicketsFromEdge": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3002,
+        "ToPort": 3002,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "EdgeSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "EdgeToChat": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "EdgeSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 4000,
+        "ToPort": 4000,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "ChatFromEdge": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 4000,
+        "ToPort": 4000,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "EdgeSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "TicketsToChatAuth": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "AuthSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "AuthFromTickets": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "AuthSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "ChatToAuth": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "AuthSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "AuthFromChat": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "AuthSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3001,
+        "ToPort": 3001,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "ChatToTickets": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3002,
+        "ToPort": 3002,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "TicketsFromChat": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3002,
+        "ToPort": 3002,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "AuthToDatabase": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "AuthSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "DatabaseSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "DatabaseFromAuth": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "DatabaseSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "AuthSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "TicketsToDatabase": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "DatabaseSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "DatabaseFromTickets": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "DatabaseSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "DatabaseFromMigration": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "DatabaseSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "MigrationSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "MigrationToDatabase": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "MigrationSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "DatabaseSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "MigrationToDnsUdp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "MigrationSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "udp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "MigrationToDnsTcp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "MigrationSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "TicketsToBroker": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 4222,
+        "ToPort": 4222,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "NatsSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "ChatToBroker": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 4222,
+        "ToPort": 4222,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "NatsSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "ChatToMongo": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 27017,
+        "ToPort": 27017,
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "MongoSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "EdgeToDnsUdp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "EdgeSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "udp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "EdgeToDnsTcp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "EdgeSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "AuthToDnsUdp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "AuthSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "udp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "AuthToDnsTcp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "AuthSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "TicketsToDnsUdp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "udp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "TicketsToDnsTcp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "ChatToDnsUdp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "udp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "ChatToDnsTcp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "MongoSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Private MongoDB; inbound TLS only from the Chat task security group",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      }
+    },
+    "MongoFromChat": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "MongoSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 27017,
+        "ToPort": 27017,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "MongoToDnsUdp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "MongoSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "udp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "MongoToDnsTcp": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "MongoSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 53,
+        "ToPort": 53,
+        "CidrIp": {
+          "Ref": "VpcCidr"
+        }
+      }
+    },
+    "NatsSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Private TLS JetStream, only reachable from Tickets and Chat",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupEgress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": "0.0.0.0/0"
+          },
+          {
+            "IpProtocol": "udp",
+            "FromPort": 53,
+            "ToPort": 53,
+            "CidrIp": {
+              "Ref": "VpcCidr"
+            }
+          },
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 53,
+            "ToPort": 53,
+            "CidrIp": {
+              "Ref": "VpcCidr"
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      }
+    },
+    "NatsFromTickets": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "NatsSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 4222,
+        "ToPort": 4222,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "TicketsSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    },
+    "NatsFromChat": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Fn::GetAtt": [
+            "NatsSecurityGroup",
+            "GroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 4222,
+        "ToPort": 4222,
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "ChatSecurityGroup",
+            "GroupId"
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "PublicSubnetB": {
+      "Value": {
+        "Ref": "PublicSubnetB"
+      }
+    },
+    "NatElasticIp": {
+      "Value": {
+        "Fn::GetAtt": [
+          "NatEip",
+          "PublicIp"
+        ]
+      }
+    },
+    "NamespaceId": {
+      "Value": {
+        "Ref": "PrivateNamespace"
+      }
+    },
+    "NamespaceName": {
+      "Value": "fixit.internal"
+    },
+    "AlbSecurityGroupId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "AlbSecurityGroup",
+          "GroupId"
+        ]
+      }
+    },
+    "EdgeSecurityGroupId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "EdgeSecurityGroup",
+          "GroupId"
+        ]
+      }
+    },
+    "AuthSecurityGroupId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "AuthSecurityGroup",
+          "GroupId"
+        ]
+      }
+    },
+    "TicketsSecurityGroupId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "TicketsSecurityGroup",
+          "GroupId"
+        ]
+      }
+    },
+    "ChatSecurityGroupId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ChatSecurityGroup",
+          "GroupId"
+        ]
+      }
+    },
+    "DatabaseSecurityGroupId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "DatabaseSecurityGroup",
+          "GroupId"
+        ]
+      }
+    },
+    "MigrationSecurityGroupId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "MigrationSecurityGroup",
+          "GroupId"
+        ]
+      }
+    },
+    "MongoSecurityGroupId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "MongoSecurityGroup",
+          "GroupId"
+        ]
+      }
+    },
+    "NatsSecurityGroupId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "NatsSecurityGroup",
+          "GroupId"
+        ]
+      }
+    }
+  }
+}

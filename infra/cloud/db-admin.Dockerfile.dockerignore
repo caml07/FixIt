@@ -1,0 +1,15 @@
+**
+!ops/
+!ops/postgres/
+!ops/postgres/bootstrap-runtime-roles.sql
+!ops/postgres/set-runtime-passwords.sql
+!ops/postgres/runtime-roles.sql
+!infra/
+!infra/cloud/
+!infra/cloud/db-admin.Dockerfile
+!infra/cloud/db-admin.Dockerfile.dockerignore
+!infra/cloud/db-admin-entrypoint.sh
+.git
+.git/**
+**/.env
+**/.env.*

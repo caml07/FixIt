@@ -1,0 +1,161 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Temporary private PostgreSQL 17.12 for FixIt; migrations and least-privilege setup are operator-controlled.",
+  "Parameters": {
+    "DataSubnetIds": {
+      "Type": "List<AWS::EC2::Subnet::Id>",
+      "Description": "Two existing isolated Foundation data subnets in different AZs."
+    },
+    "DatabaseSecurityGroupId": {
+      "Type": "AWS::EC2::SecurityGroup::Id",
+      "Description": "App network DB SG permits only Auth/Tickets task SGs."
+    },
+    "MasterUsername": {
+      "Type": "String",
+      "Default": "fixit_rds_master",
+      "AllowedPattern": "^[a-zA-Z][a-zA-Z0-9_]{0,62}$",
+      "NoEcho": true,
+      "Description": "RDS-managed bootstrap identity; distinct from fixit_migration_owner created by the bootstrap task."
+    },
+    "DBInstanceClass": {
+      "Type": "String",
+      "Default": "db.t4g.micro",
+      "Description": "Confirm engine/class availability and current regional price before review."
+    },
+    "DBEngineVersion": {
+      "Type": "String",
+      "Default": "17.12",
+      "AllowedPattern": "^17[.][0-9]+$"
+    }
+  },
+  "Resources": {
+    "PrivateDataSubnetGroup": {
+      "Type": "AWS::RDS::DBSubnetGroup",
+      "Properties": {
+        "DBSubnetGroupDescription": "Existing isolated FixIt data subnets",
+        "SubnetIds": {
+          "Ref": "DataSubnetIds"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      }
+    },
+    "Database": {
+      "Type": "AWS::RDS::DBInstance",
+      "DeletionPolicy": "Snapshot",
+      "UpdateReplacePolicy": "Snapshot",
+      "Properties": {
+        "Engine": "postgres",
+        "EngineVersion": {
+          "Ref": "DBEngineVersion"
+        },
+        "DBInstanceClass": {
+          "Ref": "DBInstanceClass"
+        },
+        "DBName": "fixit",
+        "MasterUsername": {
+          "Ref": "MasterUsername"
+        },
+        "ManageMasterUserPassword": true,
+        "AllocatedStorage": "20",
+        "StorageType": "gp3",
+        "StorageEncrypted": true,
+        "BackupRetentionPeriod": 1,
+        "MultiAZ": false,
+        "PubliclyAccessible": false,
+        "DBSubnetGroupName": {
+          "Ref": "PrivateDataSubnetGroup"
+        },
+        "VPCSecurityGroups": [
+          {
+            "Ref": "DatabaseSecurityGroupId"
+          }
+        ],
+        "EnableIAMDatabaseAuthentication": false,
+        "EnableCloudwatchLogsExports": [
+          "postgresql"
+        ],
+        "DeletionProtection": false,
+        "AutoMinorVersionUpgrade": false,
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          },
+          {
+            "Key": "DataClass",
+            "Value": "SyntheticOnly"
+          }
+        ],
+        "DBParameterGroupName": {
+          "Ref": "ForceTlsParameters"
+        },
+        "DBInstanceIdentifier": "fixit-demo-postgres"
+      },
+      "DependsOn": "DatabaseLogs"
+    },
+    "ForceTlsParameters": {
+      "Type": "AWS::RDS::DBParameterGroup",
+      "Properties": {
+        "Description": "FixIt private PostgreSQL 17 requires TLS",
+        "Family": "postgres17",
+        "Parameters": {
+          "rds.force_ssl": "1"
+        }
+      }
+    },
+    "DatabaseLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "LogGroupName": "/aws/rds/instance/fixit-demo-postgres/postgresql",
+        "RetentionInDays": 3
+      },
+      "UpdateReplacePolicy": "Retain"
+    }
+  },
+  "Outputs": {
+    "DBInstanceIdentifier": {
+      "Value": {
+        "Ref": "Database"
+      }
+    },
+    "DBEndpointAddress": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Database",
+          "Endpoint.Address"
+        ]
+      }
+    },
+    "DBEndpointPort": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Database",
+          "Endpoint.Port"
+        ]
+      }
+    },
+    "DBMasterSecretArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Database",
+          "MasterUserSecret.SecretArn"
+        ]
+      },
+      "Description": "Reference only; never print SecretString."
+    }
+  }
+}
