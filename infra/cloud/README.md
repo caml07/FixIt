@@ -108,18 +108,55 @@ python3 -B infra/cloud/execution-role.py update --apply
 python3 -B infra/cloud/execution-role.py update
 ```
 
-Both the path-qualified ARN and the exact name-only ARN are covered for
-`iam:GetRole`. Writes and `iam:PassRole` stay on the role's declared path.
-If the operator has `iam:SimulatePrincipalPolicy`, check both ARN forms
-before stack recovery and expect `allowed` for each:
+Both ARN forms cover IAM lookup and inline policy cleanup on the 19 exact
+demo role names. Other IAM writes and `iam:PassRole` use the declared paths.
+The Scheduler group deletion precheck requires `scheduler:DeleteSchedule`
+on the whole `fixit-demo` group. Schedule creation, reading, and updating
+remain on the single expiry schedule.
+
+If the operator has `iam:SimulatePrincipalPolicy`, check the two rollback
+permissions before recovery and expect `allowed` for each:
 
 ```sh
 aws iam simulate-principal-policy --policy-source-arn "$FIXIT_CFN_ROLE_ARN" \
-  --action-names iam:GetRole --resource-arns \
+  --action-names iam:GetRole iam:DeleteRolePolicy --resource-arns \
   arn:aws:iam::322405786227:role/fixit-demo/states/fixit-demo-teardown-role \
   arn:aws:iam::322405786227:role/fixit-demo-teardown-role \
   --query 'EvaluationResults[].{Resource:EvalResourceName,Decision:EvalDecision}'
+aws iam simulate-principal-policy --policy-source-arn "$FIXIT_CFN_ROLE_ARN" \
+  --action-names scheduler:DeleteSchedule --resource-arns \
+  'arn:aws:scheduler:us-east-1:322405786227:schedule/fixit-demo/*' \
+  --query 'EvaluationResults[].{Resource:EvalResourceName,Decision:EvalDecision}'
 ```
+
+### Provider permission audit
+
+The ten demo templates contain 32 distinct resource types. The inventory
+reports actions per create, read, update, delete, and list handler.
+CloudFormation rollback can reuse delete and update handlers. Compare the
+inventory with the policy render and check the ARN scopes separately.
+Use the local schema bundle to review without AWS access:
+
+```sh
+schemas=$(/tmp/fixit-cfn-check/bin/python -c \
+  'import cfnlint; from pathlib import Path; print(Path(cfnlint.__file__).parent / "data/schemas")')
+python3 -B infra/cloud/role-permissions.py --schema-dir "$schemas"
+```
+
+The audit keeps provider permissions for unused features out of the role.
+Examples include CloudFront VPC origins, EC2 address transfer and secondary
+NAT addresses, Cognito listener actions, RDS replica/restore paths,
+cross-Region secret replication, and Step Functions S3 definitions or
+customer-managed encryption. IAM roles use inline policies and declare no
+managed-policy attachments or permission boundaries. S3 puts and deletions
+outside the declared bucket settings, and deletion of retained S3 and log
+resources, remain excluded.
+
+The schemas also list Cloud Map `ListServices` in create and log-policy
+discovery calls in log group read. Their paths under the deployed provider
+versions remain unverified. If either is denied, capture the action, ARN, and
+handler phase from the stack event before changing policy. Registry action
+lists and offline lint cannot prove live authorization.
 
 The password blocklist is an approved UTF-8 text file, one candidate per
 line, at most 65,536 bytes. Include at least one entry with 15 or more
@@ -226,6 +263,8 @@ expiry_id="$(aws cloudformation describe-stacks --stack-name fixit-demo-expiry \
 aws cloudformation describe-stack-events --stack-name "$expiry_id" --region us-east-1 \
   --query 'StackEvents[?ResourceStatusReason!=null].[LogicalResourceId,ResourceStatus,ResourceStatusReason]'
 aws cloudformation list-stack-resources --stack-name "$expiry_id" --region us-east-1
+aws scheduler list-schedules --group-name fixit-demo --region us-east-1 \
+  --query 'Schedules[].{Name:Name,State:State}'
 ```
 
 Review the events and resource list before deleting the failed expiry stack.
@@ -240,8 +279,11 @@ schedule. Run this guarded cleanup only for that stack:
     arn:aws:cloudformation:us-east-1:322405786227:stack/fixit-demo-expiry/*) ;;
     *) exit 1 ;;
   esac
-  test "$(aws cloudformation describe-stacks --stack-name "$expiry_id" --region us-east-1 \
-    --query 'Stacks[0].StackStatus' --output text)" = ROLLBACK_FAILED
+  case "$(aws cloudformation describe-stacks --stack-name "$expiry_id" --region us-east-1 \
+    --query 'Stacks[0].StackStatus' --output text)" in
+    ROLLBACK_FAILED|DELETE_FAILED) ;;
+    *) exit 1 ;;
+  esac
   test "$(aws cloudformation describe-stacks --stack-name "$expiry_id" --region us-east-1 \
     --query "Stacks[0].Tags[?Key=='Deployment'].Value | [0]" --output text)" = fixit-demo-2026-12-04
   aws cloudformation delete-stack --stack-name "$expiry_id" --region us-east-1 \

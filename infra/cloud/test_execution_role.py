@@ -1,6 +1,7 @@
 """Offline policy and IAM workflow checks using synthetic foundation outputs."""
 
 import argparse
+from fnmatch import fnmatchcase
 import importlib.util
 import json
 from pathlib import Path
@@ -81,12 +82,42 @@ class RoleTests(unittest.TestCase):
             resources = statement["Resource"]
             matched = name_arns.intersection([resources] if isinstance(resources, str) else resources)
             if matched:
-                self.assertEqual(statement["Action"], ["iam:GetRole"])
+                self.assertEqual(set(statement["Action"]), {"iam:GetRole", "iam:DeleteRolePolicy"})
             if "iam:GetRole" in statement["Action"]:
                 get_role.update([resources] if isinstance(resources, str) else resources)
         self.assertEqual(get_role, path_arns | name_arns | {s["Resource"] for s in self.grants("iam:CreateServiceLinkedRole")})
         for action in ("iam:CreateRole", "iam:DeleteRole", "iam:PutRolePolicy", "iam:UpdateAssumeRolePolicy"):
             self.assertEqual(set(self.grants(action)[0]["Resource"]), path_arns)
+
+    def test_expiry_rollback_denials_and_scope(self):
+        def permits(action, arn):
+            for statement in self.grants(action):
+                resources = statement["Resource"]
+                for pattern in [resources] if isinstance(resources, str) else resources:
+                    if fnmatchcase(arn, pattern):
+                        return True
+            return False
+
+        iam = "arn:aws:iam::322405786227:role/"
+        self.assertTrue(permits("iam:DeleteRolePolicy", iam + "fixit-demo-teardown-role"))
+        self.assertTrue(permits("iam:DeleteRolePolicy", iam + "fixit-demo/states/fixit-demo-teardown-role"))
+        self.assertFalse(permits("iam:DeleteRolePolicy", role.ROLE_ARN))
+        self.assertFalse(permits("iam:DeleteRolePolicy", iam + "fixit-demo-unrelated-role"))
+        for action in ("iam:DeleteRole", "iam:PutRolePolicy", "iam:PassRole"):
+            self.assertFalse(permits(action, iam + "fixit-demo-teardown-role"))
+
+        schedule = "arn:aws:scheduler:us-east-1:322405786227:schedule/"
+        expiry = role.template("expiry")["Resources"]
+        self.assertEqual(expiry["ScheduleGroup"]["Properties"]["Name"], "fixit-demo")
+        self.assertEqual(expiry["Expiry"]["Properties"]["Name"], "fixit-demo-expiry")
+        self.assertEqual(expiry["Expiry"]["Properties"]["GroupName"], {"Ref": "ScheduleGroup"})
+        self.assertTrue(permits("scheduler:DeleteSchedule", schedule + "fixit-demo/*"))
+        self.assertTrue(permits("scheduler:DeleteSchedule", schedule + "fixit-demo/fixit-demo-expiry"))
+        self.assertFalse(permits("scheduler:DeleteSchedule", schedule + "default/fixit-demo-expiry"))
+        self.assertFalse(permits("scheduler:DeleteSchedule", schedule + "fixit-demo-other/fixit-demo-expiry"))
+        for action in ("scheduler:CreateSchedule", "scheduler:GetSchedule", "scheduler:UpdateSchedule"):
+            self.assertTrue(permits(action, schedule + "fixit-demo/fixit-demo-expiry"))
+            self.assertFalse(permits(action, schedule + "fixit-demo/another-schedule"))
 
     def test_secrets_bucket_and_foundation_scope(self):
         arn = f"arn:aws:s3:::fixit-demo-attachments-{role.ACCOUNT}-{role.REGION}"

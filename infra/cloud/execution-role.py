@@ -154,7 +154,7 @@ def make_policies(foundation):
     lookup_roles = {k: [] for k in ("iam", "runtime")}
     role_names = set()
     for key in STACKS:
-        for resource in template(key)["Resources"].values():
+        for logical_id, resource in template(key)["Resources"].items():
             if resource["Type"] != "AWS::IAM::Role":
                 continue
             props = resource["Properties"]
@@ -167,14 +167,15 @@ def make_policies(foundation):
                 raise RuntimeError("Unexpected IAM child role outside the demo namespace")
             child_roles[match[1]].append(f"arn:aws:iam::{ACCOUNT}:role{path}{name}")
             role_names.add(name)
-            lookup_roles["runtime" if key == "iam" else "iam"].append(f"arn:aws:iam::{ACCOUNT}:role/{name}")
+            section = "runtime" if key == "iam" and logical_id.endswith("ExecutionRole") else "iam"
+            lookup_roles[section].append(f"arn:aws:iam::{ACCOUNT}:role/{name}")
     add("iam", "iam", "CreateRole DeleteRole GetRole GetRolePolicy ListAttachedRolePolicies ListRolePolicies "
         "PutRolePolicy DeleteRolePolicy TagRole UntagRole UpdateRole UpdateRoleDescription UpdateAssumeRolePolicy",
         [r for roles in child_roles.values() for r in roles])
-    # CloudFormation can probe a role by name before IAM resolves its custom path.
-    # Name-only ARNs permit lookup only. All writes and PassRole keep their custom paths.
+    # The provider addresses roles by name for existence checks and inline policy cleanup.
+    # Keep all other IAM writes and PassRole on the declared paths.
     for section, resources in lookup_roles.items():
-        add(section, "iam", "GetRole", resources)
+        add(section, "iam", "GetRole DeleteRolePolicy", resources)
     for path, principal in (("ecs", "ecs-tasks"), ("states", "states"), ("scheduler", "scheduler")):
         add("iam", "iam", "PassRole", child_roles[path],
             {"StringEquals": {"iam:PassedToService": principal + ".amazonaws.com"}})
@@ -197,8 +198,10 @@ def make_policies(foundation):
     add("runtime", "ecs", "ListTagsForResource TagResource UntagResource", [*task_arns, *service_arns])
     add("runtime", "states", "CreateStateMachine DescribeStateMachine UpdateStateMachine DeleteStateMachine "
         "ListTagsForResource TagResource UntagResource", arn("states", "stateMachine:fixit-demo-teardown"))
-    add("runtime", "scheduler", "CreateSchedule GetSchedule UpdateSchedule DeleteSchedule",
+    add("runtime", "scheduler", "CreateSchedule GetSchedule UpdateSchedule",
         arn("scheduler", "schedule/fixit-demo/fixit-demo-expiry"))
+    # DeleteScheduleGroup checks permission over all schedules in the group.
+    add("runtime", "scheduler", "DeleteSchedule", arn("scheduler", "schedule/fixit-demo/*"))
     add("runtime", "scheduler", "CreateScheduleGroup GetScheduleGroup DeleteScheduleGroup "
         "ListTagsForResource TagResource UntagResource", arn("scheduler", "schedule-group/fixit-demo"))
 
