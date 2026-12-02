@@ -29,6 +29,7 @@ wait_healthy() {
     esac
   done
   echo "Container did not become healthy: $target ($status)" >&2
+  docker logs --tail 30 "$app" >&2 || true
   return 1
 }
 
@@ -61,7 +62,8 @@ case "$target" in
     node scripts/ci/check-auth-image.mjs
     ;;
   tickets)
-    docker run -d --name "$app" --network none --health-interval=2s --health-start-period=0s "$image"
+    docker run -d --name "$app" --network none --health-interval=2s --health-start-period=0s \
+      -e TICKETS_ATTACHMENT_DIRECTORY=/var/lib/fixit/attachments "$image"
     wait_healthy
     ;;
   edge)
@@ -91,6 +93,7 @@ case "$target" in
         -e FIXIT_AUTH_PASSWORD -e FIXIT_TICKETS_PASSWORD -e FIXIT_MIGRATION_PASSWORD "$image"
       for migration in docs/database/migrations/*/migration.sql; do sql <"$migration"; done
       docker run --rm --name "$app" --network "$network" -e DATABASE_URL -e DB_ADMIN_ACTION=apply-grants "$image"
+      sql -c 'CREATE ROLE fixit_ci_auth NOLOGIN; GRANT fixit_auth_runtime TO fixit_ci_auth'
       sql <scripts/ci/check-auth-privileges.sql
     fi
     ;;

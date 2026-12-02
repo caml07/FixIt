@@ -21,6 +21,8 @@ case "${FIXIT_CI_PACKAGE:?Select auth, tickets, chat or web}" in
   tickets)
     install_auth
     export FIXIT_PINNED_AUTH_DIR="$root"
+    docker pull postgres:17-alpine
+    docker pull nats:2.14.10-alpine
     cd services/tickets
     npm ci --no-fund
     ;;

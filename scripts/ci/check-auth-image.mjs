@@ -43,7 +43,11 @@ try {
     } catch {}
     await new Promise(r => setTimeout(r, 500));
   }
-  if (response !== '200,401,200') throw Error('Auth health/readiness failed');
+  if (response !== '200,401,200') {
+    const state = run(['inspect', '--format', '{{.State.Status}} (exit {{.State.ExitCode}})', auth]);
+    console.error(run(['logs', '--tail', '20', auth], { stdio: ['ignore', 'pipe', 'ignore'] }));
+    throw Error(`Auth health/readiness failed: ${state}; response=${response ?? 'none'}`);
+  }
   const hash = run(['exec', auth, 'node', '-e', `require('argon2').hash('Synthetic password 41729057',{type:require('argon2').argon2id,memoryCost:19456,timeCost:2,parallelism:1}).then(console.log)`]);
   sql(`INSERT INTO auth.users (email,display_name,role,account_status,password_hash) VALUES ('auth-test@example.invalid','Synthetic','REPORTER','ACTIVE','${hash}');`);
   const loginTest = `const p={email:'auth-test@example.invalid',password:'Synthetic password 41729057'};const req=(origin)=>fetch('http://127.0.0.1:3001/api/v1/auth/login',{method:'POST',headers:{'content-type':'application/json',origin},body:JSON.stringify(p)});Promise.all([req('https://auth.example.invalid'),req('https://other.example.invalid')]).then(r=>console.log(r.map(x=>x.status).join(','))).catch(()=>process.exit(1))`;
