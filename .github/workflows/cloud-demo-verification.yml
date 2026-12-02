@@ -50,6 +50,7 @@ jobs:
           "$RUNNER_TEMP/cfn-check/bin/cfn-lint" -r us-east-1 -- infra/cloud/*.json infra/cloudformation/*.json \
             "$RUNNER_TEMP/expiry-rendered.json" "$RUNNER_TEMP/execution-policies.json"
           python3 -B infra/cloud/test_execution_role.py
+          python3 -B infra/cloud/test_teardown_workflow.py
           python3 -B infra/cloud/validate-demo.py
           for script in infra/cloud/*.sh; do bash -n "$script"; done
 

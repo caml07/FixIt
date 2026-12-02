@@ -39,6 +39,57 @@ def teardown_definition_string(properties):
     return separator.join(lines).replace("${Partition}", "aws")
 
 
+def parse_asl(text):
+    def unique_keys(pairs):
+        obj = {}
+        for key, value in pairs:
+            check(key not in obj, f"Duplicate JSON key in ASL: {key!r}")
+            obj[key] = value
+        return obj
+
+    return json.loads(text, object_pairs_hook=unique_keys)
+
+
+def validate_state_graph(definition):
+    locations = {}
+
+    def validate_scope(scope, path):
+        states = scope["States"]
+        start = scope.get("StartAt")
+        check(isinstance(start, str) and start in states,
+              f"{path}/StartAt: invalid local state target {start!r}")
+        targets = {}
+        for name, state in states.items():
+            where = f"{path}/States/{name}"
+            check(name not in locations,
+                  f"{where}: duplicate state name {name!r} (first declared at {locations.get(name)})")
+            locations[name] = where
+            refs = [(key, state[key]) for key in ("Next", "Default") if key in state]
+            for key in ("Choices", "Catch"):
+                refs.extend((f"{key}/{index}/Next", rule.get("Next"))
+                            for index, rule in enumerate(state.get(key, [])))
+            for key, target in refs:
+                check(isinstance(target, str) and target in states,
+                      f"{where}/{key}: invalid local state target {target!r}")
+            targets[name] = [target for _, target in refs]
+            for key in ("ItemProcessor", "Iterator"):
+                if key in state:
+                    validate_scope(state[key], f"{where}/{key}")
+            for index, branch in enumerate(state.get("Branches", [])):
+                validate_scope(branch, f"{where}/Branches/{index}")
+
+        seen = set()
+        pending = [start]
+        while pending:
+            name = pending.pop()
+            if name not in seen:
+                seen.add(name)
+                pending.extend(targets[name])
+        check(seen == states.keys(), f"{path}/States: unreachable states {sorted(states.keys() - seen)}")
+
+    validate_scope(definition, "")
+
+
 def template_checks():
     for file in HERE.glob("*.py"):
         ast.parse(file.read_text(encoding="utf-8"), str(file))
@@ -68,7 +119,8 @@ def template_checks():
     check(schedule["ScheduleExpression"] == demo.EXPRESSION and
           schedule["ScheduleExpressionTimezone"] == "UTC" and
           schedule["FlexibleTimeWindow"] == {"Mode": "OFF"}, "Expiry does not match operator verification")
-    definition = json.loads(teardown_definition_string(expiry["TeardownMachine"]["Properties"]))
+    definition = parse_asl(teardown_definition_string(expiry["TeardownMachine"]["Properties"]))
+    validate_state_graph(definition)
     states = definition["States"]
     processor = states["DeleteStacks"]["ItemProcessor"]
     teardown_steps = processor["States"]
@@ -140,25 +192,6 @@ def template_checks():
         check({"Name": variable, "Value": {"Ref": "PublicOrigin"}} in container["Environment"],
               f"{service} must receive the CloudFront viewer origin")
 
-    def graph(entry, nodes):
-        seen = set()
-
-        def visit(state):
-            if state in seen:
-                return
-            seen.add(state)
-            node = nodes[state]
-            for key in ("Next", "Default"):
-                if key in node:
-                    visit(node[key])
-            for edge in node.get("Choices", []) + node.get("Catch", []):
-                visit(edge["Next"])
-
-        visit(entry)
-        check(seen == nodes.keys(), "Unreachable workflow states")
-
-    graph(definition["StartAt"], states)
-    graph(processor["StartAt"], teardown_steps)
     service = TEMPLATES["services"]["Resources"]
     check(not any(r["Type"] == "AWS::ECS::Cluster" for r in service.values()), "Demo creates a new cluster")
     for name in demo.SERVICES:
@@ -226,10 +259,16 @@ def wiring_check():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--render-expiry-template", action="store_true",
-                        help="Print an offline lint copy with DefinitionString materialized for the aws partition")
+    formats = parser.add_mutually_exclusive_group()
+    formats.add_argument("--render-expiry-template", action="store_true",
+                         help="Print an offline lint copy with DefinitionString materialized for the aws partition")
+    formats.add_argument("--render-teardown-asl", action="store_true",
+                         help="Print the deployed ASL JSON with the aws partition substitution resolved")
     args = parser.parse_args()
     template_checks()
+    if args.render_teardown_asl:
+        print(teardown_definition_string(TEMPLATES["expiry"]["Resources"]["TeardownMachine"]["Properties"]))
+        raise SystemExit(0)
     if args.render_expiry_template:
         template = deepcopy(TEMPLATES["expiry"])
         properties = template["Resources"]["TeardownMachine"]["Properties"]

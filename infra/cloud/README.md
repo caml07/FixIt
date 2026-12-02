@@ -250,11 +250,32 @@ alone.
 
 ## Deploy and verify
 
+### Validate the rendered teardown workflow
+
+Run the AWS Step Functions syntax check from the reviewed checkout before
+retrying deployment. It uses `states:ValidateStateMachineDefinition` and
+creates no state machine. Inspect diagnostics and require `result: OK`
+before proceeding:
+
+```sh
+(
+  set -euo pipefail
+  asl="$(mktemp /tmp/fixit-teardown.XXXXXXXX)"
+  trap 'rm -f -- "$asl"' EXIT
+  python3 -B infra/cloud/validate-demo.py --render-teardown-asl > "$asl"
+  aws stepfunctions validate-state-machine-definition --region us-east-1 \
+    --type STANDARD --severity WARNING --definition "file://$asl" \
+    --output json --no-cli-pager | tee /dev/stderr | jq -e '.result == "OK"'
+)
+```
+
 ### Recover the expiry stack after an initial rollback failure
 
 After applying the corrected IAM policies, inspect the failed stack and its
-resources. This recovery applies only to this demo's initial
-`ROLLBACK_FAILED` expiry stack. If the failure instead occurred before
+resources. Use the exact expiry stack ARN for both `ROLLBACK_FAILED` and
+`ROLLBACK_COMPLETE`. In `ROLLBACK_COMPLETE`, a failed creation can leave a
+stack record after its resources have been removed. Delete that record before
+creating the stack again. If the failure instead occurred before
 executing its first change set, use the placeholder procedure below.
 
 ```sh
@@ -281,7 +302,7 @@ schedule. Run this guarded cleanup only for that stack:
   esac
   case "$(aws cloudformation describe-stacks --stack-name "$expiry_id" --region us-east-1 \
     --query 'Stacks[0].StackStatus' --output text)" in
-    ROLLBACK_FAILED|DELETE_FAILED) ;;
+    ROLLBACK_COMPLETE|ROLLBACK_FAILED|DELETE_FAILED) ;;
     *) exit 1 ;;
   esac
   test "$(aws cloudformation describe-stacks --stack-name "$expiry_id" --region us-east-1 \
