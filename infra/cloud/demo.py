@@ -131,18 +131,6 @@ def validate_local():
 
 
 def preflight(args, base):
-    zone = cli("route53", "get-hosted-zone", "--id", args.zone)
-    suffix = zone["HostedZone"]["Name"].rstrip(".").lower()
-    if zone["HostedZone"]["Config"]["PrivateZone"] or any(
-        not name.endswith("." + suffix) for name in (args.domain, args.origin)
-    ):
-        raise RuntimeError("Both names must belong to a delegated public Route 53 hosted zone")
-    if not owned_stack("ingress", required=False):
-        for name in (args.domain, args.origin):
-            records = cli("route53", "list-resource-record-sets", "--hosted-zone-id", args.zone,
-                          "--start-record-name", name, "--max-items", "1")["ResourceRecordSets"]
-            if records and records[0]["Name"].rstrip(".") == name:
-                raise RuntimeError(f"DNS name is already in use: {name}")
     vpc = base["VpcId"]
     cidr = cli("ec2", "describe-vpcs", "--vpc-ids", vpc)["Vpcs"][0]["CidrBlock"]
     internet = cli("ec2", "describe-internet-gateways", "--filters", f"Name=attachment.vpc-id,Values={vpc}")
@@ -357,6 +345,14 @@ def check_preflight(args):
     return base, preflight(args, base)
 
 
+def viewer_origin(ingress):
+    domain = ingress.get("CloudFrontDomainName", "")
+    origin = ingress.get("ViewerOrigin")
+    if not re.fullmatch(r"d[a-z0-9]+\.cloudfront\.net", domain) or origin != f"https://{domain}":
+        raise RuntimeError("Ingress must provide its generated HTTPS CloudFront viewer origin")
+    return origin
+
+
 def deploy_demo(args, account):
     base, settings = check_preflight(args)
     values = {**base, **settings}
@@ -389,13 +385,12 @@ def deploy_demo(args, account):
     }.items():
         values[f"{role}SecretArns"] = ",".join(values[f"{name}Arn"] for name in secrets)
     values.update(deploy("iam", args, values))
-    values.update(deploy("ingress", args, values | {
+    ingress = deploy("ingress", args, values | {
         "PublicSubnetIds": f'{base["PublicSubnetId"]},{values["PublicSubnetB"]}',
-        "AppDomainName": args.domain,
-        "ApiOriginDomainName": args.origin, "OriginHostedZoneId": args.zone,
         "OriginTokenSecretArn": values["CloudFrontOriginTokenArn"],
-    }))
-    values["PublicOrigin"] = f"https://{args.domain}"
+    })
+    values.update(ingress)
+    values["PublicOrigin"] = viewer_origin(ingress)
     values.update(deploy("tasks", args, values))
     for task in ("DbBootstrap", "DbSetPasswords", "Migration", "DbApplyGrants", "DemoAdmin"):
         run_database_task(values, task)
@@ -444,9 +439,6 @@ def main():
     options = argparse.ArgumentParser(add_help=False)
     prepare = options
     prepare.add_argument("--cfn-role", required=True, help="Reviewed CloudFormation service role ARN")
-    prepare.add_argument("--origin", required=True, help="Unused ALB origin FQDN in the public zone")
-    prepare.add_argument("--domain", required=True, help="Unused browser FQDN in the same public zone")
-    prepare.add_argument("--zone", required=True, help="Existing public Route 53 hosted zone ID")
     prepare.add_argument("--pg-version", default="17.12")
     prepare.add_argument("--pki-dir", required=True, type=lambda p: Path(p).absolute())
     prepare.add_argument("--blocklist", required=True, type=Path)
@@ -459,14 +451,8 @@ def main():
     if args.action in {"deploy", "preflight"}:
         if not re.fullmatch(rf"arn:aws:iam::{args.account}:role/[\w+=,.@/-]+", args.cfn_role, re.ASCII):
             parser.error("invalid CloudFormation role ARN")
-        labels = r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}"
-        if args.domain == args.origin or any(
-            len(host) > 253 or not re.fullmatch(labels, host, re.ASCII)
-            for host in (args.domain, args.origin)
-        ):
-            parser.error("expected two distinct DNS hostnames")
-        if not re.fullmatch(r"Z[A-Z0-9]+", args.zone) or not re.fullmatch(r"17\.[0-9]+", args.pg_version):
-            parser.error("invalid hosted zone ID or PostgreSQL minor version")
+        if not re.fullmatch(r"17\.[0-9]+", args.pg_version):
+            parser.error("invalid PostgreSQL minor version")
         if args.pki_dir.resolve().is_relative_to(ROOT) or not args.blocklist.is_file():
             parser.error("PKI directory must be outside Git and the approved blocklist file must exist")
     if cli("sts", "get-caller-identity")["Account"] != args.account:

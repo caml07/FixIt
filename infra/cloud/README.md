@@ -18,10 +18,9 @@ Start manual teardown as soon as the team has captured its evidence.
   subnets, app route table, ECS cluster, four immutable ECR repositories, and
   private versioned release bucket. The script stops if an existing app
   default route points outside this deployment.
-- Supply an existing, publicly delegated Route 53 hosted zone in the same
-  account and two unused names in that zone. The ingress stack generates a
-  DNS-validated ACM certificate for both names. Verify the zone delegation,
-  ACM issuance permission and, if present, CAA policy before starting.
+- The ingress stack supplies the browser URL in its `ViewerOrigin` output.
+  CloudFront provides the hostname and trusted certificate. Cloud Map still
+  creates private DNS for the six tasks inside the foundation VPC.
 - Supply a reviewed CloudFormation execution role and authorized CloudShell
   operator. The operator needs permission to pass that role, read foundation
   and deployment state, publish to the four repositories and the release
@@ -40,20 +39,14 @@ Start manual teardown as soon as the team has captured its evidence.
   Verify that PostgreSQL 17.12 or an explicitly reviewed PostgreSQL 17 minor
   is orderable for `db.t4g.micro`.
 
-Use `fixit-demo.<approved-zone>` for the browser and
-`fixit-origin.<approved-zone>` for the ALB origin. The real zone name and
-zone ID are account inputs. The authoritative public zone must delegate to
-the Route 53 name servers. Leave both A aliases unused. The ingress stack
-creates the CloudFront alias, ALB alias and ACM DNS validation records. Use
-the viewer name for Auth and every browser test.
-
 The execution role must trust `cloudformation.amazonaws.com`. The exact
 regional provider action inventory comes from
 `python3 -B infra/cloud/role-permissions.py` in CloudShell. Review create,
 read, update, delete and tagging permissions for every listed resource.
 Use the specific foundation VPC, app route table, subnet and ECS cluster
-where supported. Scope DNS writes to the one hosted zone and the two alias
-names plus the ACM validation CNAMEs beneath them. Scope dynamic reference
+where supported. Public Route 53 record changes and ACM certificate actions
+are no longer required. Keep any private DNS permissions that the Cloud Map
+provider lists for the VPC namespace. Scope dynamic reference
 `secretsmanager:GetSecretValue` to
 `arn:aws:secretsmanager:us-east-1:<account>:secret:fixit/demo/cloudfront-origin-token-*`.
 Limit `iam:PassRole` to this deployment's task and automation roles with
@@ -82,10 +75,7 @@ git clone --single-branch --branch cloud/temporary-fargate-demo https://github.c
 cd /tmp/FixIt
 git rev-parse HEAD
 export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=""
-export FIXIT_VIEWER_NAME="fixit-demo.$FIXIT_PUBLIC_ZONE"
-export FIXIT_ALB_NAME="fixit-origin.$FIXIT_PUBLIC_ZONE"
-demo_args=(--cfn-role "$FIXIT_CFN_ROLE_ARN" --zone "$FIXIT_ZONE_ID"
-  --domain "$FIXIT_VIEWER_NAME" --origin "$FIXIT_ALB_NAME"
+demo_args=(--cfn-role "$FIXIT_CFN_ROLE_ARN"
   --pki-dir /tmp/fixit-private-pki --blocklist "$FIXIT_APPROVED_BLOCKLIST")
 python3 -B infra/cloud/validate-demo.py
 node scripts/ci/check-contract.mjs
@@ -97,16 +87,12 @@ python3 -m venv /tmp/fixit-cfn-check
 for template in infra/cloud/*.json; do
   aws cloudformation validate-template --template-body "file://$PWD/$template" >/dev/null || exit
 done
-dig +short NS "$FIXIT_PUBLIC_ZONE"
-aws route53 get-hosted-zone --id "$FIXIT_ZONE_ID" --query 'DelegationSet.NameServers'
 aws iam get-role --role-name "${FIXIT_CFN_ROLE_ARN##*/}" --query 'Role.{Arn:Arn,Trust:AssumeRolePolicyDocument}'
 python3 -B infra/cloud/role-permissions.py
 python3 -B infra/cloud/demo.py --account "$EXPECTED_AWS_ACCOUNT_ID" preflight "${demo_args[@]}"
 ```
 
-Compare the two NS results and verify that the certificate authority
-authorization records, if configured, permit ACM. Before opening the
-deployment window, use Node 24.22.3 and a local Docker engine for the
+Before opening the deployment window, use Node 24.22.3 and a local Docker engine for the
 remaining checks. These commands use local containers and tags.
 
 ```sh
@@ -130,10 +116,7 @@ docker run --rm --network none fixit-edge:local-check nginx -t
 
 ```sh
 cd /tmp/FixIt
-python3 -B infra/cloud/demo.py --account "$EXPECTED_AWS_ACCOUNT_ID" deploy \
-  --cfn-role "$FIXIT_CFN_ROLE_ARN" --zone "$FIXIT_ZONE_ID" \
-  --domain "$FIXIT_VIEWER_NAME" --origin "$FIXIT_ALB_NAME" \
-  --pki-dir /tmp/fixit-private-pki --blocklist "$FIXIT_APPROVED_BLOCKLIST"
+python3 -B infra/cloud/demo.py --account "$EXPECTED_AWS_ACCOUNT_ID" deploy "${demo_args[@]}"
 ```
 
 This deploys reviewed templates through CloudFormation change sets. It
@@ -144,13 +127,24 @@ the React build under `releases/fixit/<commit>/web/` in the foundation bucket
 while serving the same build from the NGINX image. The bucket policy stays
 private and intact.
 
-The viewer and ALB origin both use HTTPS. CloudFront forwards the browser's
-cookies, Origin, Fetch Metadata, CSRF header and WebSocket handshake. Only
-hashed assets are cached. ALB ingress is restricted to CloudFront's managed
-prefix list and requires the deployment's origin header. The edge forwards
-public routes only and strips forwarded-IP and origin-verification headers.
-All six tasks use private IPs, with Chat and Tickets reaching their data
-services through private Cloud Map records and scoped network rules.
+The browser uses HTTPS and WSS on the generated `*.cloudfront.net` hostname
+with CloudFront's default trusted certificate and viewer TLS policy. React
+uses relative API and Socket.IO URLs. Auth, Tickets and Chat receive the
+exact HTTPS `ViewerOrigin` for their origin checks. CloudFront forwards
+cookies, Origin, Fetch Metadata, the CSRF header and WebSocket upgrades.
+Only hashed assets are cached. The NGINX gateway strips forwarded-IP and
+origin-verification headers and continues to block internal HTTP routes.
+
+CloudFront connects to the generated ALB DNS name over **HTTP port 80**.
+The generated ALB name has no matching trusted certificate for CloudFront
+origin TLS. The CloudFront origin-facing managed prefix list is the only ALB
+ingress rule. The listener forwards only with the deployment's Secrets
+Manager origin header and returns 403 by default. The prefix list and header
+restrict access, but the hop carries the origin token, session cookies and
+request data without transport encryption. Use synthetic data and disposable
+credentials for this demo. All six ECS tasks keep private addresses.
+[AWS origin TLS requirements](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-https-cloudfront-to-custom-origin.html)
+· [ALB origin restrictions](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html)
 
 RDS forces TLS. The runtime and psql use `verify-full` with the RDS CA
 bundle. The one-shot Prisma job uses required TLS with strict certificate
@@ -166,7 +160,9 @@ browser form, then create synthetic Reporter and Agent accounts through the
 Admin UI. Keep their temporary credentials out of the recording.
 
 ```sh
-python3 -B infra/cloud/smoke-demo.py "https://$FIXIT_VIEWER_NAME" admin@example.invalid
+FIXIT_VIEWER_ORIGIN="$(aws cloudformation describe-stacks --stack-name fixit-demo-ingress \
+  --query "Stacks[0].Outputs[?OutputKey=='ViewerOrigin'].OutputValue | [0]" --output text)"
+python3 -B infra/cloud/smoke-demo.py "$FIXIT_VIEWER_ORIGIN" admin@example.invalid
 aws scheduler get-schedule --region us-east-1 --group-name fixit-demo \
   --name fixit-demo-expiry \
   --query '{state:State,time:ScheduleExpression,zone:ScheduleExpressionTimezone,target:Target.Arn}'
@@ -203,9 +199,8 @@ Inspect the output from CloudFormation for failed deletions and use a
 reviewed repeat of the teardown workflow after correcting the reported
 issue. Confirm the RDS snapshot and S3 evidence are present. Once the
 execution and evidence are verified, delete the `fixit-demo-expiry` stack
-separately to remove the schedule and automation roles. Check for orphaned
-ACM DNS validation records in the existing hosted zone and review them
-before removal. Leave retained objects and backups for separate approval.
+separately to remove the schedule and automation roles. Leave retained
+objects and backups for separate approval.
 
 ## Cost estimate
 

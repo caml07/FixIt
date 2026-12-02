@@ -56,9 +56,56 @@ def template_checks():
     check(scope == {name + "/*" for name in names}, "Delete IAM scope differs from teardown")
     check(states["DeleteStacks"]["MaxConcurrency"] == 1, "Stack deletion must be sequential")
     ingress = TEMPLATES["ingress"]["Resources"]
-    headers = ingress["ApiOriginRequestPolicy"]["Properties"]["OriginRequestPolicyConfig"]["HeadersConfig"]
+    policy = ingress["ApiOriginRequestPolicy"]["Properties"]["OriginRequestPolicyConfig"]
+    headers = policy["HeadersConfig"]
     check(headers == {"HeaderBehavior": "allExcept", "Headers": ["Host"]},
           "CloudFront must forward browser headers while replacing Host")
+    check(policy["CookiesConfig"] == {"CookieBehavior": "all"} and
+          policy["QueryStringsConfig"] == {"QueryStringBehavior": "all"},
+          "CloudFront must forward sessions and Socket.IO query parameters")
+    distribution = ingress["WebDistribution"]["Properties"]["DistributionConfig"]
+    check(distribution["ViewerCertificate"] == {"CloudFrontDefaultCertificate": True}
+          and not distribution.get("Aliases"), "The viewer must use the default CloudFront certificate")
+    default = distribution["DefaultCacheBehavior"]
+    check(default["CachePolicyId"] == "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+          and all(b["ViewerProtocolPolicy"] == "https-only"
+                  for b in [default, *distribution["CacheBehaviors"]]),
+          "Viewer HTTPS and uncached application routes are required")
+    origin, = distribution["Origins"]
+    check(origin["DomainName"] == {"Fn::GetAtt": ["ApplicationLoadBalancer", "DNSName"]} and
+          origin["CustomOriginConfig"] == {"OriginProtocolPolicy": "http-only", "HTTPPort": 80},
+          "CloudFront must reach the generated ALB DNS name on port 80")
+    listener = ingress["HttpListener"]["Properties"]
+    rule = ingress["CloudFrontOriginRule"]["Properties"]
+    header, = origin["OriginCustomHeaders"]
+    check(listener["Protocol"] == "HTTP" and listener["Port"] == 80 and
+          listener["DefaultActions"][0]["FixedResponseConfig"]["StatusCode"] == "403" and
+          rule["ListenerArn"] == {"Ref": "HttpListener"} and
+          rule["Conditions"] == [{"Field": "http-header", "HttpHeaderConfig": {
+              "HttpHeaderName": header["HeaderName"], "Values": [header["HeaderValue"]]}}],
+          "The origin listener must reject requests without the matching CloudFront header")
+    network = TEMPLATES["network"]["Resources"]
+    alb_group = {"Fn::GetAtt": ["AlbSecurityGroup", "GroupId"]}
+    rules = [r["Properties"] for r in network.values() if r["Type"] == "AWS::EC2::SecurityGroupIngress"
+             and r["Properties"]["GroupId"] == alb_group]
+    check(rules == [{"GroupId": alb_group, "IpProtocol": "tcp", "FromPort": 80, "ToPort": 80,
+                     "SourcePrefixListId": {"Ref": "CloudFrontPrefixListId"}}]
+          and not network["AlbSecurityGroup"]["Properties"].get("SecurityGroupIngress"),
+          "The ALB must accept ingress only from the CloudFront origin-facing prefix list")
+    attrs = ingress["ApplicationLoadBalancer"]["Properties"]["LoadBalancerAttributes"]
+    check({"Key": "deletion_protection.enabled", "Value": "false"} in attrs,
+          "ALB deletion protection must not block teardown")
+    check(not any(r["Type"].startswith(("AWS::Route53::", "AWS::CertificateManager::"))
+                  for r in ingress.values()), "Ingress must not require a domain or certificate")
+    disable = states["DeleteStacks"]["ItemProcessor"]["States"]["DisableIngress"]["Parameters"]
+    check({p["ParameterKey"] for p in disable["Parameters"]} == set(TEMPLATES["ingress"]["Parameters"]),
+          "The teardown stack update must match the domain-free ingress parameters")
+    task_resources = TEMPLATES["tasks"]["Resources"]
+    for service, variable in (("Auth", "AUTH_PUBLIC_ORIGIN"), ("Tickets", "TICKETS_PUBLIC_ORIGIN"),
+                              ("Chat", "PUBLIC_ORIGIN")):
+        container = task_resources[service + "Task"]["Properties"]["ContainerDefinitions"][0]
+        check({"Name": variable, "Value": {"Ref": "PublicOrigin"}} in container["Environment"],
+              f"{service} must receive the CloudFront viewer origin")
 
     def graph(entry, nodes):
         seen = set()
@@ -111,9 +158,16 @@ def wiring_check():
         missing = set(p for p, model in TEMPLATES[key].get("Parameters", {}).items()
                       if "Default" not in model) - values.keys()
         check(not missing, f"{key}: missing inputs {missing}")
-        return {name: "test-" + name for name in TEMPLATES[key].get("Outputs", {})}
+        result = {name: "test-" + name for name in TEMPLATES[key].get("Outputs", {})}
+        if key == "ingress":
+            result.update(CloudFrontDomainName="dexample.cloudfront.net",
+                          ViewerOrigin="https://dexample.cloudfront.net")
+        if key == "tasks":
+            check(values["PublicOrigin"] == "https://dexample.cloudfront.net",
+                  "Task definitions must use the generated HTTPS viewer origin")
+        return result
 
-    args = SimpleNamespace(pg_version="17.12", domain="demo.example.invalid", origin="edge.example.invalid", zone="ZEXAMPLE", blocklist=None)
+    args = SimpleNamespace(pg_version="17.12", blocklist=None)
     with patch.multiple(demo, validate_local=lambda: None, check_window=lambda: None,
                         describe_stack=lambda _: base, outputs=lambda value: value,
                         blocklist_file=lambda _: None,
@@ -140,4 +194,12 @@ def wiring_check():
 if __name__ == "__main__":
     template_checks()
     wiring_check()
-    print("PASS: template references and sizes, teardown state graph and IAM, service protections, mocked deployment wiring.")
+    for domain, origin in (("origin.example.invalid", "https://origin.example.invalid"),
+                           ("dexample.cloudfront.net", "http://dexample.cloudfront.net"),
+                           ("dexample.cloudfront.net", "https://dother.cloudfront.net")):
+        try:
+            demo.viewer_origin({"CloudFrontDomainName": domain, "ViewerOrigin": origin})
+        except RuntimeError:
+            continue
+        raise AssertionError(f"Accepted an invalid public origin: {origin}")
+    print("PASS: domain-free ingress, private services, teardown scope, and mocked deployment wiring.")

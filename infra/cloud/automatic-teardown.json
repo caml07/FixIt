@@ -374,18 +374,6 @@
                           "UsePreviousValue": true
                         },
                         {
-                          "ParameterKey": "ApiOriginDomainName",
-                          "UsePreviousValue": true
-                        },
-                        {
-                          "ParameterKey": "OriginHostedZoneId",
-                          "UsePreviousValue": true
-                        },
-                        {
-                          "ParameterKey": "AppDomainName",
-                          "UsePreviousValue": true
-                        },
-                        {
                           "ParameterKey": "OriginTokenSecretArn",
                           "UsePreviousValue": true
                         }
