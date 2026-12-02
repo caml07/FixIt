@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Render, provision, or remove the dedicated FixIt CloudFormation role."""
+"""Render, provision, update, or remove the dedicated FixIt CloudFormation role."""
 
 import argparse
 import json
 from pathlib import Path
 import re
+from time import sleep
 from urllib.parse import unquote
 
 from demo import CLOUD, FOUNDATION, STACKS, TAG, CommandError, cli, describe_stack, outputs, stack_name
@@ -150,19 +151,30 @@ def make_policies(foundation):
     add("ingress", "secretsmanager", "GetSecretValue", arn("secretsmanager", f"secret:{origin_name}-??????"))
 
     child_roles = {k: [] for k in ("ecs", "states", "scheduler")}
-    for key in ("iam", "expiry"):
+    lookup_roles = {k: [] for k in ("iam", "runtime")}
+    role_names = set()
+    for key in STACKS:
         for resource in template(key)["Resources"].values():
             if resource["Type"] != "AWS::IAM::Role":
                 continue
             props = resource["Properties"]
-            path, name = props["Path"], props["RoleName"]
+            path, name = props.get("Path", ""), props.get("RoleName", "")
             match = re.fullmatch(r"/fixit-demo/(ecs|states|scheduler)/", path)
-            if not match or not re.fullmatch(r"fixit-demo-[a-z0-9-]{1,53}", name):
+            if key not in ("iam", "expiry") or not match or (match[1] == "ecs") != (key == "iam") or (
+                name == ROLE or name in role_names or
+                not re.fullmatch(r"fixit-demo-[a-z0-9-]{1,53}", name)
+            ):
                 raise RuntimeError("Unexpected IAM child role outside the demo namespace")
             child_roles[match[1]].append(f"arn:aws:iam::{ACCOUNT}:role{path}{name}")
+            role_names.add(name)
+            lookup_roles["runtime" if key == "iam" else "iam"].append(f"arn:aws:iam::{ACCOUNT}:role/{name}")
     add("iam", "iam", "CreateRole DeleteRole GetRole GetRolePolicy ListAttachedRolePolicies ListRolePolicies "
         "PutRolePolicy DeleteRolePolicy TagRole UntagRole UpdateRole UpdateRoleDescription UpdateAssumeRolePolicy",
         [r for roles in child_roles.values() for r in roles])
+    # CloudFormation can probe a role by name before IAM resolves its custom path.
+    # Name-only ARNs permit lookup only. All writes and PassRole keep their custom paths.
+    for section, resources in lookup_roles.items():
+        add(section, "iam", "GetRole", resources)
     for path, principal in (("ecs", "ecs-tasks"), ("states", "states"), ("scheduler", "scheduler")):
         add("iam", "iam", "PassRole", child_roles[path],
             {"StringEquals": {"iam:PassedToService": principal + ".amazonaws.com"}})
@@ -302,6 +314,12 @@ def current_policy(section):
     return result["Policy"]
 
 
+def policy_document(identifier, version):
+    value = cli("iam", "get-policy-version", "--policy-arn", identifier,
+                "--version-id", version)["PolicyVersion"]["Document"]
+    return decoded(value)
+
+
 def provision():
     policies = make_policies(outputs(describe_stack(FOUNDATION)))
     role = current_role()
@@ -310,11 +328,8 @@ def provision():
         raise RuntimeError("Existing role has unexpected attached policies")
     prior = {section: current_policy(section) for section in policies}
     for section, policy in prior.items():
-        if policy:
-            version = cli("iam", "get-policy-version", "--policy-arn", policy["Arn"],
-                          "--version-id", policy["DefaultVersionId"])["PolicyVersion"]["Document"]
-            if decoded(version) != policies[section]:
-                raise RuntimeError(f"Existing {section} policy differs. Review it before making changes.")
+        if policy and policy_document(policy["Arn"], policy["DefaultVersionId"]) != policies[section]:
+            raise RuntimeError(f"Existing {section} policy differs. Review it before making changes.")
     if not role:
         cli("iam", "create-role", "--role-name", ROLE,
             "--assume-role-policy-document", compact(TRUST), "--tags", TAG_SPEC)
@@ -331,6 +346,51 @@ def provision():
     if attachments() != {policy_arn(k) for k in policies}:
         raise RuntimeError("Role attachment verification did not match the rendered policies")
     print(f"export FIXIT_CFN_ROLE_ARN={ROLE_ARN}")
+
+
+def update(apply=False):
+    policies = make_policies(outputs(describe_stack(FOUNDATION)))
+    if not current_role() or attachments() != {policy_arn(section) for section in policies}:
+        raise RuntimeError("Update requires the dedicated role and all seven expected policy attachments")
+
+    changes = []
+    for section, document in policies.items():
+        policy = current_policy(section)
+        identifier = policy_arn(section)
+        if not policy or policy["Arn"] != identifier or policy.get("PermissionsBoundaryUsageCount", 0):
+            raise RuntimeError(f"Expected an exclusive demo policy for {section}")
+        default = policy["DefaultVersionId"]
+        if policy_document(identifier, default) != document:
+            versions = cli("iam", "list-policy-versions", "--policy-arn", identifier)["Versions"]
+            if len(versions) >= 5:
+                raise RuntimeError(f"{identifier} has five versions. Review its nondefault versions before retrying.")
+            changes.append((identifier, default, document))
+
+    if not changes:
+        print("All seven policies already match. No update needed.")
+        return
+
+    for identifier, previous, _ in changes:
+        print(f"{identifier}: replace default {previous} with a new version")
+    if not apply:
+        print("Preview only. Use update --apply to activate the reviewed policies.")
+        return
+
+    for identifier, previous, document in changes:
+        if cli("iam", "get-policy", "--policy-arn", identifier)["Policy"]["DefaultVersionId"] != previous:
+            raise RuntimeError(f"{identifier} changed during review. Preview again before retrying.")
+        created = cli("iam", "create-policy-version", "--policy-arn", identifier,
+                      "--policy-document", compact(document), "--set-as-default")["PolicyVersion"]["VersionId"]
+        for attempt in range(6):
+            active = cli("iam", "get-policy", "--policy-arn", identifier)["Policy"]["DefaultVersionId"]
+            if active == created:
+                break
+            if active != previous or attempt == 5:
+                raise RuntimeError(f"Could not confirm default {created} for {identifier}. Preview before retrying.")
+            sleep(1)
+        if policy_document(identifier, created) != document:
+            raise RuntimeError(f"Unexpected policy document for {identifier} default {created}")
+        print(f"{identifier}: verified default {created}; previous {previous} retained")
 
 
 def remove():
@@ -364,6 +424,8 @@ def main():
     preview = commands.add_parser("render", help="Print trust and permissions from a saved foundation outputs JSON")
     preview.add_argument("--foundation", required=True, type=Path)
     commands.add_parser("provision", help="Create the role and attach only the reviewed policies")
+    refresh = commands.add_parser("update", help="Preview or activate updates to the existing seven policies")
+    refresh.add_argument("--apply", action="store_true", help="Create new default versions for changed policies")
     cleanup = commands.add_parser("remove", help="Remove the role and policies after verified teardown")
     cleanup.add_argument("--confirm-teardown", action="store_true", required=True)
     args = parser.parse_args()
@@ -375,11 +437,16 @@ def main():
         return
     if cli("sts", "get-caller-identity")["Account"] != ACCOUNT:
         raise RuntimeError(f"This workflow requires AWS account {ACCOUNT}")
+    if args.command == "update" and not args.apply:
+        update()
+        return
     confirmation = f"{args.command.upper()}-{ROLE}"
     if input(f"Type {confirmation} to continue: ") != confirmation:
         raise RuntimeError("Confirmation mismatch")
     if args.command == "provision":
         provision()
+    elif args.command == "update":
+        update(apply=True)
     else:
         remove()
 

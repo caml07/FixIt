@@ -89,6 +89,38 @@ one-shot ECS task roles with `ecs-tasks.amazonaws.com`. Existing roles or
 policies with unexpected content are left for manual review. The stack
 uses named child roles and requires `CAPABILITY_NAMED_IAM`.
 
+For an existing execution role, use the update command from the corrected
+checkout. The preview reads all seven attached policies and lists the
+versions that would change. The apply command changes only those defaults
+and retains the previous versions. Run without another IAM update in
+progress. The operator needs IAM policy inspection and
+`iam:CreatePolicyVersion` on the seven named policies. If a policy already
+has five versions, review its history and explicitly free a nondefault
+version before retrying.
+
+```sh
+export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=""
+export EXPECTED_AWS_ACCOUNT_ID=322405786227
+export FIXIT_CFN_ROLE_ARN=arn:aws:iam::322405786227:role/fixit-demo-cfn-execution
+python3 -B infra/cloud/execution-role.py update
+python3 -B infra/cloud/execution-role.py update --apply
+# At the prompt, type UPDATE-fixit-demo-cfn-execution
+python3 -B infra/cloud/execution-role.py update
+```
+
+Both the path-qualified ARN and the exact name-only ARN are covered for
+`iam:GetRole`. Writes and `iam:PassRole` stay on the role's declared path.
+If the operator has `iam:SimulatePrincipalPolicy`, check both ARN forms
+before stack recovery and expect `allowed` for each:
+
+```sh
+aws iam simulate-principal-policy --policy-source-arn "$FIXIT_CFN_ROLE_ARN" \
+  --action-names iam:GetRole --resource-arns \
+  arn:aws:iam::322405786227:role/fixit-demo/states/fixit-demo-teardown-role \
+  arn:aws:iam::322405786227:role/fixit-demo-teardown-role \
+  --query 'EvaluationResults[].{Resource:EvalResourceName,Decision:EvalDecision}'
+```
+
 The password blocklist is an approved UTF-8 text file, one candidate per
 line, at most 65,536 bytes. Include at least one entry with 15 or more
 Unicode characters and at most 1,024 UTF-8 bytes after normalization.
@@ -180,6 +212,50 @@ reused on retry. The script leaves other builders, images, volumes and caches
 alone.
 
 ## Deploy and verify
+
+### Recover the expiry stack after an initial rollback failure
+
+After applying the corrected IAM policies, inspect the failed stack and its
+resources. This recovery applies only to this demo's initial
+`ROLLBACK_FAILED` expiry stack. If the failure instead occurred before
+executing its first change set, use the placeholder procedure below.
+
+```sh
+expiry_id="$(aws cloudformation describe-stacks --stack-name fixit-demo-expiry \
+  --region us-east-1 --query 'Stacks[0].StackId' --output text)"
+aws cloudformation describe-stack-events --stack-name "$expiry_id" --region us-east-1 \
+  --query 'StackEvents[?ResourceStatusReason!=null].[LogicalResourceId,ResourceStatus,ResourceStatusReason]'
+aws cloudformation list-stack-resources --stack-name "$expiry_id" --region us-east-1
+```
+
+Review the events and resource list before deleting the failed expiry stack.
+Confirm it belongs to this attempt and no active demo depends on its
+schedule. Run this guarded cleanup only for that stack:
+
+```sh
+(
+  set -e
+  test "$(aws sts get-caller-identity --query Account --output text)" = 322405786227
+  case "$expiry_id" in
+    arn:aws:cloudformation:us-east-1:322405786227:stack/fixit-demo-expiry/*) ;;
+    *) exit 1 ;;
+  esac
+  test "$(aws cloudformation describe-stacks --stack-name "$expiry_id" --region us-east-1 \
+    --query 'Stacks[0].StackStatus' --output text)" = ROLLBACK_FAILED
+  test "$(aws cloudformation describe-stacks --stack-name "$expiry_id" --region us-east-1 \
+    --query "Stacks[0].Tags[?Key=='Deployment'].Value | [0]" --output text)" = fixit-demo-2026-12-04
+  aws cloudformation delete-stack --stack-name "$expiry_id" --region us-east-1 \
+    --role-arn "$FIXIT_CFN_ROLE_ARN"
+  aws cloudformation wait stack-delete-complete --stack-name "$expiry_id" --region us-east-1
+)
+```
+
+If the wait fails, inspect the new events and resolve the reported blocker.
+Keep the execution role and foundation for the next attempt. A successful
+cleanup lets the normal deployment recreate and verify the expiry schedule
+before provisioning the runtime.
+
+### Retry an unexecuted change set
 
 If the first `fixit-demo-expiry` change set failed before execution, inspect
 the expiry stack in `us-east-1` before retrying:

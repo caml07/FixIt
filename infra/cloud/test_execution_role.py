@@ -54,6 +54,40 @@ class RoleTests(unittest.TestCase):
         self.assertEqual(len(linked), 3)
         self.assertTrue(all("/aws-service-role/" in s["Resource"] and "*" not in s["Resource"] for s in linked))
 
+    def test_every_named_child_role_has_exact_getrole_alias_and_path(self):
+        prefix = f"arn:aws:iam::{role.ACCOUNT}:role"
+        path_arns = set()
+        name_arns = set()
+        passed = {}
+        for statement in self.grants("iam:PassRole"):
+            for arn in statement["Resource"]:
+                passed[arn] = statement["Condition"]["StringEquals"]["iam:PassedToService"]
+
+        for key in role.STACKS:
+            for item in role.template(key)["Resources"].values():
+                if item["Type"] != "AWS::IAM::Role":
+                    continue
+                props = item["Properties"]
+                name_arns.add(f"{prefix}/{props['RoleName']}")
+                arn = f"{prefix}{props['Path']}{props['RoleName']}"
+                path_arns.add(arn)
+                self.assertEqual(passed[arn], props["AssumeRolePolicyDocument"]["Statement"][0]["Principal"]["Service"])
+        self.assertEqual(len(path_arns), 19)
+        self.assertIn(f"{prefix}/fixit-demo/states/fixit-demo-teardown-role", path_arns)
+        self.assertIn(f"{prefix}/fixit-demo-teardown-role", name_arns)
+        self.assertEqual(set(passed), path_arns)
+        get_role = set()
+        for statement in self.statements:
+            resources = statement["Resource"]
+            matched = name_arns.intersection([resources] if isinstance(resources, str) else resources)
+            if matched:
+                self.assertEqual(statement["Action"], ["iam:GetRole"])
+            if "iam:GetRole" in statement["Action"]:
+                get_role.update([resources] if isinstance(resources, str) else resources)
+        self.assertEqual(get_role, path_arns | name_arns | {s["Resource"] for s in self.grants("iam:CreateServiceLinkedRole")})
+        for action in ("iam:CreateRole", "iam:DeleteRole", "iam:PutRolePolicy", "iam:UpdateAssumeRolePolicy"):
+            self.assertEqual(set(self.grants(action)[0]["Resource"]), path_arns)
+
     def test_secrets_bucket_and_foundation_scope(self):
         arn = f"arn:aws:s3:::fixit-demo-attachments-{role.ACCOUNT}-{role.REGION}"
         self.assertTrue(all(s["Resource"] == arn for s in self.statements if s["Action"][0].startswith("s3:")))
@@ -87,6 +121,73 @@ class RoleTests(unittest.TestCase):
             with patch("builtins.print") as report:
                 role.provision()
         report.assert_called_once_with(f"export FIXIT_CFN_ROLE_ARN={role.ROLE_ARN}")
+
+    def test_update_previews_activates_and_is_idempotent(self):
+        identifiers = {role.policy_arn(k): k for k in self.policies}
+        defaults = dict.fromkeys(identifiers, "v1")
+        documents = {arn: self.policies[k] for arn, k in identifiers.items()}
+        changed = {role.policy_arn("iam"), role.policy_arn("runtime")}
+        for arn in changed:
+            documents[arn] = {"Version": "2012-10-17", "Statement": []}
+        writes = []
+
+        def active(arn):
+            return {"Arn": arn, "DefaultVersionId": defaults[arn]}
+
+        def aws(service, command, *args):
+            self.assertEqual(service, "iam")
+            arn = args[args.index("--policy-arn") + 1]
+            self.assertIn(arn, identifiers)
+            if command == "get-policy-version":
+                return {"PolicyVersion": {"Document": documents[arn]}}
+            if command == "list-policy-versions":
+                return {"Versions": [{"VersionId": "v1", "IsDefaultVersion": True}]}
+            if command == "get-policy":
+                return {"Policy": active(arn)}
+            self.assertEqual(command, "create-policy-version")
+            self.assertIn("--set-as-default", args)
+            writes.append(arn)
+            documents[arn] = json.loads(args[args.index("--policy-document") + 1])
+            self.assertEqual(documents[arn], self.policies[identifiers[arn]])
+            defaults[arn] = "v2"
+            return {"PolicyVersion": {"VersionId": "v2"}}
+
+        with patch.multiple(role, describe_stack=lambda _: FOUNDATION, outputs=lambda x: x,
+                            current_role=lambda: {"Arn": role.ROLE_ARN}, attachments=lambda: set(identifiers),
+                            current_policy=lambda section: active(role.policy_arn(section)), cli=aws):
+            with patch("builtins.print"):
+                role.update()
+                self.assertEqual(writes, [])
+                role.update(apply=True)
+                self.assertCountEqual(writes, changed)
+                role.update(apply=True)
+                self.assertCountEqual(writes, changed)
+
+    def test_update_refuses_wrong_attachments_boundary_quota_and_version_drift(self):
+        attached = {role.policy_arn(k) for k in self.policies}
+        for scenario, error in (
+            ("foreign", "seven expected policy attachments"),
+            ("boundary", "exclusive demo policy"),
+            ("quota", "has five versions"),
+            ("drift", "changed during review"),
+        ):
+            with self.subTest(scenario=scenario):
+                def aws(service, action, *_args):
+                    self.assertEqual(service, "iam")
+                    if action == "get-policy-version":
+                        return {"PolicyVersion": {"Document": {}}}
+                    if action == "list-policy-versions":
+                        return {"Versions": [{}] * (5 if scenario == "quota" else 1)}
+                    self.assertEqual(action, "get-policy")
+                    return {"Policy": {"DefaultVersionId": "v2"}}
+
+                with patch.multiple(role, describe_stack=lambda _: FOUNDATION, outputs=lambda x: x,
+                                    current_role=lambda: {"Arn": role.ROLE_ARN}, cli=aws,
+                                    attachments=lambda: attached | ({"foreign"} if scenario == "foreign" else set()),
+                                    current_policy=lambda key: {"Arn": role.policy_arn(key), "DefaultVersionId": "v1",
+                                                               "PermissionsBoundaryUsageCount": int(scenario == "boundary")}):
+                    with self.assertRaisesRegex(RuntimeError, error), patch("builtins.print"):
+                        role.update(apply=True)
 
     def test_remove_refuses_while_a_demo_stack_exists(self):
         with patch.object(role, "describe_stack", side_effect=lambda name, required: (
