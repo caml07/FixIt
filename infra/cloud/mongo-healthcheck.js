@@ -1,6 +1,7 @@
-if (!require("fs").existsSync("/run/fixit-mongo-ready")) quit(1);
-const username = cat("/run/fixit-mongo/root.username").replace(/\r?\n$/, "");
-const password = cat("/run/fixit-mongo/root.password").replace(/\r?\n$/, "");
+const { existsSync, readFileSync } = require("fs");
+if (!existsSync("/run/fixit-mongo-ready")) quit(1);
+const username = readFileSync("/run/fixit-mongo/root.username", "utf8").replace(/\r?\n$/, "");
+const password = readFileSync("/run/fixit-mongo/root.password", "utf8").replace(/\r?\n$/, "");
 if (!username || !password) quit(1);
 
 const admin = db.getSiblingDB("admin");

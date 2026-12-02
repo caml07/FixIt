@@ -1,6 +1,7 @@
 FROM node:24.22.3-bookworm-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 ADD --chmod=0444 https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem /etc/ssl/certs/fixit-rds.pem
+RUN chmod a+rx /etc/ssl /etc/ssl/certs && chmod a+r /etc/ssl/openssl.cnf
 
 FROM base AS build
 WORKDIR /app

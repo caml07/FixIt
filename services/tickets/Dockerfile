@@ -8,6 +8,7 @@ RUN npm run build
 
 FROM docker.io/library/node:24.22.3-bookworm-slim AS runtime
 ADD --chmod=0444 https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem /etc/ssl/certs/fixit-rds.pem
+RUN chmod a+rx /etc/ssl /etc/ssl/certs && chmod a+r /etc/ssl/openssl.cnf
 ENV NODE_ENV=production TICKETS_BIND_HOST=0.0.0.0
 WORKDIR /app
 COPY package.json package-lock.json ./

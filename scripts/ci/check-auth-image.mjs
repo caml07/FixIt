@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -40,12 +40,15 @@ try {
     try {
       response = run(['exec', auth, 'node', '-e', `Promise.all([fetch('http://127.0.0.1:3001/health'),fetch('http://127.0.0.1:3001/internal/v1/auth/ready'),fetch('http://127.0.0.1:3001/internal/v1/auth/ready',{headers:{authorization:'Bearer '+process.env.AUTH_TICKETS_SERVICE_TOKEN}})]).then(r=>console.log(r.map(x=>x.status).join(','))).catch(()=>process.exit(1))`]);
       if (response === '200,401,200') break;
-    } catch {}
+    } catch {
+      if (run(['inspect', '--format', '{{.State.Running}}', auth]) === 'false') break;
+    }
     await new Promise(r => setTimeout(r, 500));
   }
   if (response !== '200,401,200') {
     const state = run(['inspect', '--format', '{{.State.Status}} (exit {{.State.ExitCode}})', auth]);
-    console.error(run(['logs', '--tail', '20', auth], { stdio: ['ignore', 'pipe', 'ignore'] }));
+    const logs = spawnSync('docker', ['logs', '--tail', '20', auth], { encoding: 'utf8', timeout: 5000 });
+    console.error((logs.stdout ?? '') + (logs.stderr ?? ''));
     throw Error(`Auth health/readiness failed: ${state}; response=${response ?? 'none'}`);
   }
   const hash = run(['exec', auth, 'node', '-e', `require('argon2').hash('Synthetic password 41729057',{type:require('argon2').argon2id,memoryCost:19456,timeCost:2,parallelism:1}).then(console.log)`]);

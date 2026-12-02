@@ -142,7 +142,6 @@ jobs:
           export FIXIT_LOCAL_PROFILE=verification
           export FIXIT_LOCAL_STATE="$PWD/.gate2-work/verification/runtime"
           export FIXIT_CHROMIUM_PATH="$(command -v google-chrome)"
-          export NODE_EXTRA_CA_CERTS="$FIXIT_LOCAL_STATE/certs/ca.crt"
           prefix=fixit-verification
           cleanup() {
             for part in nginx chat tickets auth nats mongo postgres; do
@@ -167,7 +166,8 @@ jobs:
             podman build --pull=never --layers=false --force-rm -t localhost/fixit-verification-chat -f - infra/local
           npm ci --no-fund
           npm run db:generate
+          npm --prefix services/tickets ci --no-fund
           npm --prefix apps/web ci --no-fund
           npm --prefix apps/web run build
           sh infra/local/start.sh
-          node infra/local/browser-smoke.mjs
+          NODE_EXTRA_CA_CERTS="$FIXIT_LOCAL_STATE/certs/ca.crt" node infra/local/browser-smoke.mjs

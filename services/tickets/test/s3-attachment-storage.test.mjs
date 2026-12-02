@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import {
@@ -92,11 +94,12 @@ test("S3 storage validates bucket names", () => {
 });
 
 test("Tickets chooses exactly one configured storage backend", () => {
+  const directory = join(tmpdir(), "fixit-private-evidence");
   assert.equal(createAttachmentStorage({ bucket: "fixit-private-evidence" }) instanceof S3AttachmentStorage, true);
-  assert.equal(createAttachmentStorage({ directory: "C:\\private\\evidence" }) instanceof FileAttachmentStorage, true);
+  assert.equal(createAttachmentStorage({ directory }) instanceof FileAttachmentStorage, true);
   assert.equal(createAttachmentStorage({}), undefined);
   assert.throws(() =>
-    createAttachmentStorage({ directory: "C:\\private\\evidence", bucket: "fixit-private-evidence" }),
+    createAttachmentStorage({ directory, bucket: "fixit-private-evidence" }),
     /one attachment storage backend/,
   );
 });
