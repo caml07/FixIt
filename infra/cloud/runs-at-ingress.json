@@ -1,0 +1,250 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "FixIt direct ALB ingress. No CloudFront. HTTPS only after ACM validation.",
+  "Parameters": {
+    "VpcId": {
+      "Type": "AWS::EC2::VPC::Id"
+    },
+    "PublicSubnetIds": {
+      "Type": "List<AWS::EC2::Subnet::Id>",
+      "Description": "Existing Foundation subnet A and temporary application subnet B in different AZs."
+    },
+    "AlbSecurityGroupId": {
+      "Type": "AWS::EC2::SecurityGroup::Id"
+    },
+    "CertificateArn": {
+      "Type": "String",
+      "Default": ""
+    },
+    "PublicOrigin": {
+      "Type": "String",
+      "Default": "https://fixit.runs-at.dev"
+    },
+    "EdgeSecurityGroupId": {
+      "Type": "AWS::EC2::SecurityGroup::Id"
+    }
+  },
+  "Resources": {
+    "EdgeTargetGroup": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "Name": "fixit-edge-demo",
+        "TargetType": "ip",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "Protocol": "HTTP",
+        "Port": 8080,
+        "HealthCheckEnabled": true,
+        "HealthCheckProtocol": "HTTP",
+        "HealthCheckPath": "/health",
+        "HealthCheckPort": "traffic-port",
+        "Matcher": {
+          "HttpCode": "200"
+        },
+        "HealthyThresholdCount": 2,
+        "UnhealthyThresholdCount": 2,
+        "HealthCheckIntervalSeconds": 30,
+        "TargetGroupAttributes": [
+          {
+            "Key": "deregistration_delay.timeout_seconds",
+            "Value": "15"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ]
+      }
+    },
+    "ApplicationLoadBalancer": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "Properties": {
+        "Type": "application",
+        "Scheme": "internet-facing",
+        "IpAddressType": "ipv4",
+        "Subnets": {
+          "Ref": "PublicSubnetIds"
+        },
+        "SecurityGroups": [
+          {
+            "Ref": "AlbSecurityGroupId"
+          }
+        ],
+        "LoadBalancerAttributes": [
+          {
+            "Key": "idle_timeout.timeout_seconds",
+            "Value": "120"
+          },
+          {
+            "Key": "deletion_protection.enabled",
+            "Value": "false"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Purpose",
+            "Value": "TemporaryDemo"
+          }
+        ],
+        "Name": "fixit-demo-alb"
+      }
+    },
+    "HttpListener": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": {
+          "Ref": "ApplicationLoadBalancer"
+        },
+        "Port": 80,
+        "Protocol": "HTTP",
+        "DefaultActions": [
+          {
+            "Type": "fixed-response",
+            "FixedResponseConfig": {
+              "StatusCode": "403",
+              "ContentType": "text/plain",
+              "MessageBody": "Forbidden"
+            }
+          }
+        ]
+      }
+    },
+    "HttpsListener": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Condition": "HasCertificate",
+      "Properties": {
+        "LoadBalancerArn": {
+          "Ref": "ApplicationLoadBalancer"
+        },
+        "Port": 443,
+        "Protocol": "HTTPS",
+        "SslPolicy": "ELBSecurityPolicy-TLS13-1-2-2021-06",
+        "Certificates": [
+          {
+            "CertificateArn": {
+              "Ref": "CertificateArn"
+            }
+          }
+        ],
+        "DefaultActions": [
+          {
+            "Type": "forward",
+            "TargetGroupArn": {
+              "Ref": "EdgeTargetGroup"
+            }
+          }
+        ]
+      }
+    },
+    "PublicHttpsIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Condition": "HasCertificate",
+      "Properties": {
+        "GroupId": {
+          "Ref": "AlbSecurityGroupId"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 443,
+        "ToPort": 443,
+        "CidrIp": "0.0.0.0/0",
+        "Description": "HTTPS FixIt demo only"
+      }
+    },
+    "PreTlsHealthRule": {
+      "Type": "AWS::ElasticLoadBalancingV2::ListenerRule",
+      "Properties": {
+        "ListenerArn": {
+          "Ref": "HttpListener"
+        },
+        "Priority": 100,
+        "Conditions": [
+          {
+            "Field": "path-pattern",
+            "Values": [
+              "/health"
+            ]
+          }
+        ],
+        "Actions": [
+          {
+            "Type": "forward",
+            "TargetGroupArn": {
+              "Ref": "EdgeTargetGroup"
+            }
+          }
+        ]
+      }
+    },
+    "TunnelEgressRegion1": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "EdgeSecurityGroupId"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 7844,
+        "ToPort": 7844,
+        "CidrIp": "198.41.192.0/24",
+        "Description": "Temporary Cloudflare Quick Tunnel HTTP2 egress"
+      }
+    },
+    "TunnelEgressRegion2": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "EdgeSecurityGroupId"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 7844,
+        "ToPort": 7844,
+        "CidrIp": "198.41.200.0/24",
+        "Description": "Temporary Cloudflare Quick Tunnel HTTP2 egress"
+      }
+    }
+  },
+  "Outputs": {
+    "ALBDnsName": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ApplicationLoadBalancer",
+          "DNSName"
+        ]
+      }
+    },
+    "EdgeTargetGroupArn": {
+      "Value": {
+        "Ref": "EdgeTargetGroup"
+      }
+    },
+    "ViewerOrigin": {
+      "Value": {
+        "Ref": "PublicOrigin"
+      }
+    }
+  },
+  "Conditions": {
+    "HasCertificate": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "CertificateArn"
+            },
+            ""
+          ]
+        }
+      ]
+    }
+  }
+}

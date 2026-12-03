@@ -14,3 +14,7 @@ coverage/
 .DS_Store
 .gate2-work/
 .gate2-node24-bin/
+
+# Python bytecode
+__pycache__/
+*.pyc

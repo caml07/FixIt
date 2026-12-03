@@ -1,0 +1,1151 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Separate ECS execution and task roles. Tickets S3 access is scoped to the private attachment object prefix.",
+  "Parameters": {
+    "AuthRepositoryArn": {
+      "Type": "String"
+    },
+    "TicketsRepositoryArn": {
+      "Type": "String"
+    },
+    "ChatRepositoryArn": {
+      "Type": "String"
+    },
+    "EdgeRepositoryArn": {
+      "Type": "String"
+    },
+    "AuthSecretArns": {
+      "Type": "CommaDelimitedList"
+    },
+    "TicketsSecretArns": {
+      "Type": "CommaDelimitedList"
+    },
+    "ChatSecretArns": {
+      "Type": "CommaDelimitedList",
+      "Description": "Only Chat service secrets plus MongoChatPasswordArn and MongoCaCertificateArn used by Chat."
+    },
+    "MigrationSecretArns": {
+      "Type": "CommaDelimitedList"
+    },
+    "MasterDatabaseUrlArn": {
+      "Type": "String"
+    },
+    "AuthRuntimePasswordArn": {
+      "Type": "String"
+    },
+    "TicketsRuntimePasswordArn": {
+      "Type": "String"
+    },
+    "MigrationOwnerPasswordArn": {
+      "Type": "String"
+    },
+    "AttachmentsBucketArn": {
+      "Type": "String",
+      "Description": "Private versioned bucket ARN; object access is limited to attachments/*."
+    },
+    "MongoSecretArns": {
+      "Type": "CommaDelimitedList",
+      "Description": "Only the CA/server PEMs and root/application password secrets referenced by the Mongo task."
+    },
+    "NatsCaCertificateArn": {
+      "Type": "String"
+    },
+    "NatsServerCertificateArn": {
+      "Type": "String"
+    },
+    "NatsServerPrivateKeyArn": {
+      "Type": "String"
+    },
+    "TicketsNatsTokenArn": {
+      "Type": "String"
+    },
+    "ChatNatsTokenArn": {
+      "Type": "String"
+    },
+    "DemoAdminPasswordArn": {
+      "Type": "String"
+    },
+    "AuthDatabaseUrlArn": {
+      "Type": "String"
+    },
+    "MigrationDatabaseUrlArn": {
+      "Type": "String"
+    }
+  },
+  "Resources": {
+    "AuthExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "pull-auth-and-write-auth-logs",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ecr:GetAuthorizationToken",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage"
+                  ],
+                  "Resource": {
+                    "Ref": "AuthRepositoryArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/fixit/demo/auth:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": {
+                    "Ref": "AuthSecretArns"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-auth-execution-role"
+      }
+    },
+    "TicketsExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "pull-tickets-and-write-tickets-logs",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ecr:GetAuthorizationToken",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage"
+                  ],
+                  "Resource": {
+                    "Ref": "TicketsRepositoryArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/fixit/demo/tickets:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": {
+                    "Ref": "TicketsSecretArns"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-tickets-execution-role"
+      }
+    },
+    "ChatExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "pull-chat-and-write-chat-logs",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ecr:GetAuthorizationToken",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage"
+                  ],
+                  "Resource": {
+                    "Ref": "ChatRepositoryArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/fixit/demo/chat:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": {
+                    "Ref": "ChatSecretArns"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-chat-execution-role"
+      }
+    },
+    "EdgeExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "pull-edge-and-write-edge-logs",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ecr:GetAuthorizationToken",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage"
+                  ],
+                  "Resource": {
+                    "Ref": "EdgeRepositoryArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/fixit/demo/edge:*"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-edge-execution-role"
+      }
+    },
+    "MigrationExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "pull-migrator-and-read-migration-secret",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ecr:GetAuthorizationToken",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage"
+                  ],
+                  "Resource": {
+                    "Ref": "AuthRepositoryArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/fixit/demo/migration:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": {
+                    "Ref": "MigrationSecretArns"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-migration-execution-role"
+      }
+    },
+    "DbBootstrapExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "pull-db-admin-and-read-master-url",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ecr:GetAuthorizationToken",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage"
+                  ],
+                  "Resource": {
+                    "Ref": "AuthRepositoryArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/fixit/demo/db-admin:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": {
+                    "Ref": "MasterDatabaseUrlArn"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-db-bootstrap-execution-role"
+      }
+    },
+    "DbSetPasswordsExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "pull-db-admin-and-set-runtime-passwords",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ecr:GetAuthorizationToken",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage"
+                  ],
+                  "Resource": {
+                    "Ref": "AuthRepositoryArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/fixit/demo/db-admin:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": [
+                    {
+                      "Ref": "MasterDatabaseUrlArn"
+                    },
+                    {
+                      "Ref": "AuthRuntimePasswordArn"
+                    },
+                    {
+                      "Ref": "TicketsRuntimePasswordArn"
+                    },
+                    {
+                      "Ref": "MigrationOwnerPasswordArn"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-db-set-passwords-execution-role"
+      }
+    },
+    "DbApplyGrantsExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "pull-db-admin-and-read-migration-url",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ecr:GetAuthorizationToken",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage"
+                  ],
+                  "Resource": {
+                    "Ref": "AuthRepositoryArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/fixit/demo/db-admin:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": {
+                    "Ref": "MigrationDatabaseUrlArn"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-db-apply-grants-execution-role"
+      }
+    },
+    "AuthTaskRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-auth-task-role"
+      }
+    },
+    "TicketsTaskRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "private-ticket-evidence-object-access",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetObject",
+                    "s3:PutObject",
+                    "s3:DeleteObject"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "${AttachmentsBucketArn}/attachments/*"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-tickets-task-role"
+      }
+    },
+    "ChatTaskRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-chat-task-role"
+      }
+    },
+    "EdgeTaskRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-edge-task-role"
+      }
+    },
+    "MigrationTaskRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-migration-task-role"
+      }
+    },
+    "MongoExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "pull-mongo-and-read-only-mongo-secrets",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ecr:GetAuthorizationToken",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage"
+                  ],
+                  "Resource": {
+                    "Ref": "ChatRepositoryArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/fixit/demo/mongo:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": {
+                    "Ref": "MongoSecretArns"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-mongo-execution-role"
+      }
+    },
+    "MongoTaskRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-mongo-task-role"
+      }
+    },
+    "NatsExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "pull-nats-and-read-nats-secrets",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ecr:GetAuthorizationToken",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage"
+                  ],
+                  "Resource": {
+                    "Ref": "ChatRepositoryArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/fixit/demo/nats:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": [
+                    {
+                      "Ref": "NatsCaCertificateArn"
+                    },
+                    {
+                      "Ref": "NatsServerCertificateArn"
+                    },
+                    {
+                      "Ref": "NatsServerPrivateKeyArn"
+                    },
+                    {
+                      "Ref": "TicketsNatsTokenArn"
+                    },
+                    {
+                      "Ref": "ChatNatsTokenArn"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-nats-execution-role"
+      }
+    },
+    "TicketsNatsSecretPolicy": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyName": "read-nats-client-secrets",
+        "Roles": [
+          {
+            "Ref": "TicketsExecutionRole"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "secretsmanager:GetSecretValue",
+              "Resource": [
+                {
+                  "Ref": "TicketsNatsTokenArn"
+                },
+                {
+                  "Ref": "NatsCaCertificateArn"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "ChatNatsSecretPolicy": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyName": "read-nats-client-secrets",
+        "Roles": [
+          {
+            "Ref": "ChatExecutionRole"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "secretsmanager:GetSecretValue",
+              "Resource": [
+                {
+                  "Ref": "ChatNatsTokenArn"
+                },
+                {
+                  "Ref": "NatsCaCertificateArn"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "DemoAdminExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "bootstrap-synthetic-admin",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ecr:GetAuthorizationToken",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchGetImage"
+                  ],
+                  "Resource": {
+                    "Ref": "AuthRepositoryArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/fixit/demo/db-admin:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": [
+                    {
+                      "Ref": "AuthDatabaseUrlArn"
+                    },
+                    {
+                      "Ref": "DemoAdminPasswordArn"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/ecs/",
+        "RoleName": "fixit-demo-demo-admin-execution-role"
+      }
+    },
+    "EbsInfrastructureRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "fixit-demo-ebs-infrastructure",
+        "Path": "/fixit-demo/ecs/",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AmazonECSInfrastructureRolePolicyForVolumes"
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "FixIt"
+          },
+          {
+            "Key": "Deployment",
+            "Value": "fixit-demo-2026-12-04"
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "AuthExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "AuthExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "TicketsExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "TicketsExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "ChatExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ChatExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "EdgeExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "EdgeExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "MigrationExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "MigrationExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "AuthTaskRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "AuthTaskRole",
+          "Arn"
+        ]
+      }
+    },
+    "TicketsTaskRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "TicketsTaskRole",
+          "Arn"
+        ]
+      }
+    },
+    "ChatTaskRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ChatTaskRole",
+          "Arn"
+        ]
+      }
+    },
+    "EdgeTaskRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "EdgeTaskRole",
+          "Arn"
+        ]
+      }
+    },
+    "MigrationTaskRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "MigrationTaskRole",
+          "Arn"
+        ]
+      }
+    },
+    "DbBootstrapExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "DbBootstrapExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "DbSetPasswordsExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "DbSetPasswordsExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "DbApplyGrantsExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "DbApplyGrantsExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "MongoExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "MongoExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "MongoTaskRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "MongoTaskRole",
+          "Arn"
+        ]
+      }
+    },
+    "NatsExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "NatsExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "DemoAdminExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "DemoAdminExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "EbsRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "EbsInfrastructureRole",
+          "Arn"
+        ]
+      }
+    }
+  }
+}

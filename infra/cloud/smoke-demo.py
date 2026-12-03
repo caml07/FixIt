@@ -73,9 +73,9 @@ def main():
     parser.add_argument("origin", help="Deployed HTTPS viewer origin")
     parser.add_argument("email", help="Activated synthetic user's email")
     args = parser.parse_args()
-    match = re.fullmatch(r"https://(d[a-z0-9]+\.cloudfront\.net)", args.origin)
+    match = re.fullmatch(r"https://(d[a-z0-9]+\.cloudfront\.net|[a-z0-9-]+\.trycloudflare\.com|fixit\.runs-at\.dev)", args.origin)
     if not match:
-        parser.error("expected the deployed HTTPS CloudFront origin")
+        parser.error("expected a supported deployed HTTPS origin")
     cookies = CookieJar()
     opener = build_opener(NoRedirects(), HTTPCookieProcessor(cookies))
 

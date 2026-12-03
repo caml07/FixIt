@@ -1,0 +1,477 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "One-time cleanup of enumerated FixIt demo stacks. Retained evidence and foundation are outside its permissions.",
+  "Resources": {
+    "TeardownRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "states.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                },
+                "ArnEquals": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:fixit-demo-teardown"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "delete-enumerated-demo-stacks",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "cloudformation:DescribeStacks",
+                    "cloudformation:DeleteStack"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fixit-demo-runtime/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fixit-demo-services/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fixit-demo-ingress/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fixit-demo-tasks/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fixit-demo-iam/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fixit-demo-postgres/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fixit-demo-attachments/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fixit-demo-logs/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fixit-demo-secrets/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fixit-demo-network/*"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "cloudformation:UpdateStack",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fixit-demo-ingress/*"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/states/",
+        "RoleName": "fixit-demo-teardown-role"
+      }
+    },
+    "TeardownMachine": {
+      "Type": "AWS::StepFunctions::StateMachine",
+      "Properties": {
+        "StateMachineName": "fixit-demo-teardown",
+        "StateMachineType": "STANDARD",
+        "RoleArn": {
+          "Fn::GetAtt": [
+            "TeardownRole",
+            "Arn"
+          ]
+        },
+        "DefinitionString": {
+          "Fn::Join": [
+            "\n",
+            [
+              "{",
+              "  \"StartAt\": \"Initialize\",",
+              "  \"TimeoutSeconds\": 14400,",
+              "  \"States\": {",
+              "    \"Initialize\": {",
+              "      \"Type\": \"Pass\",",
+              "      \"Result\": [",
+              "        \"fixit-demo-runtime\",",
+              "        \"fixit-demo-services\",",
+              "        \"fixit-demo-ingress\",",
+              "        \"fixit-demo-tasks\",",
+              "        \"fixit-demo-iam\",",
+              "        \"fixit-demo-postgres\",",
+              "        \"fixit-demo-attachments\",",
+              "        \"fixit-demo-logs\",",
+              "        \"fixit-demo-secrets\",",
+              "        \"fixit-demo-network\"",
+              "      ],",
+              "      \"ResultPath\": \"$.names\",",
+              "      \"Next\": \"DeleteStacks\"",
+              "    },",
+              "    \"DeleteStacks\": {",
+              "      \"Type\": \"Map\",",
+              "      \"ItemsPath\": \"$.names\",",
+              "      \"MaxConcurrency\": 1,",
+              "      \"ItemSelector\": {",
+              "        \"name.$\": \"$$.Map.Item.Value\"",
+              "      },",
+              "      \"ItemProcessor\": {",
+              "        \"ProcessorConfig\": {",
+              "          \"Mode\": \"INLINE\"",
+              "        },",
+              "        \"StartAt\": \"Describe\",",
+              "        \"States\": {",
+              "          \"Describe\": {",
+              "            \"Type\": \"Task\",",
+              "            \"Resource\": \"arn:${Partition}:states:::aws-sdk:cloudformation:describeStacks\",",
+              "            \"Parameters\": {",
+              "              \"StackName.$\": \"$.name\"",
+              "            },",
+              "            \"Retry\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.TaskFailed\"",
+              "                ],",
+              "                \"IntervalSeconds\": 3,",
+              "                \"BackoffRate\": 2,",
+              "                \"MaxAttempts\": 2",
+              "              }",
+              "            ],",
+              "            \"TimeoutSeconds\": 30,",
+              "            \"ResultSelector\": {",
+              "              \"status.$\": \"$.Stacks[0].StackStatus\"",
+              "            },",
+              "            \"ResultPath\": \"$.stack\",",
+              "            \"Catch\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.ALL\"",
+              "                ],",
+              "                \"ResultPath\": \"$.error\",",
+              "                \"Next\": \"DescribeError\"",
+              "              }",
+              "            ],",
+              "            \"Next\": \"Check\"",
+              "          },",
+              "          \"Check\": {",
+              "            \"Type\": \"Choice\",",
+              "            \"Choices\": [",
+              "              {",
+              "                \"Variable\": \"$.stack.status\",",
+              "                \"StringEquals\": \"DELETE_COMPLETE\",",
+              "                \"Next\": \"StackCleanupSucceeded\"",
+              "              },",
+              "              {",
+              "                \"Variable\": \"$.stack.status\",",
+              "                \"StringEquals\": \"DELETE_IN_PROGRESS\",",
+              "                \"Next\": \"Wait\"",
+              "              },",
+              "              {",
+              "                \"Or\": [",
+              "                  {",
+              "                    \"Variable\": \"$.stack.status\",",
+              "                    \"StringEquals\": \"ROLLBACK_COMPLETE\"",
+              "                  },",
+              "                  {",
+              "                    \"Variable\": \"$.stack.status\",",
+              "                    \"StringEquals\": \"CREATE_FAILED\"",
+              "                  }",
+              "                ],",
+              "                \"Next\": \"Delete\"",
+              "              },",
+              "              {",
+              "                \"And\": [",
+              "                  {",
+              "                    \"Variable\": \"$.disableRequested\",",
+              "                    \"IsPresent\": true",
+              "                  },",
+              "                  {",
+              "                    \"Variable\": \"$.stack.status\",",
+              "                    \"StringEquals\": \"UPDATE_ROLLBACK_COMPLETE\"",
+              "                  }",
+              "                ],",
+              "                \"Next\": \"Failed\"",
+              "              },",
+              "              {",
+              "                \"Variable\": \"$.stack.status\",",
+              "                \"StringMatches\": \"*_IN_PROGRESS\",",
+              "                \"Next\": \"WaitBeforeDelete\"",
+              "              }",
+              "            ],",
+              "            \"Default\": \"Delete\"",
+              "          },",
+              "          \"WaitBeforeDelete\": {",
+              "            \"Type\": \"Wait\",",
+              "            \"Seconds\": 30,",
+              "            \"Next\": \"Describe\"",
+              "          },",
+              "          \"Delete\": {",
+              "            \"Type\": \"Task\",",
+              "            \"Resource\": \"arn:${Partition}:states:::aws-sdk:cloudformation:deleteStack\",",
+              "            \"Parameters\": {",
+              "              \"StackName.$\": \"$.name\"",
+              "            },",
+              "            \"Retry\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.TaskFailed\"",
+              "                ],",
+              "                \"IntervalSeconds\": 3,",
+              "                \"BackoffRate\": 2,",
+              "                \"MaxAttempts\": 2",
+              "              }",
+              "            ],",
+              "            \"TimeoutSeconds\": 30,",
+              "            \"ResultPath\": null,",
+              "            \"Catch\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.ALL\"",
+              "                ],",
+              "                \"ResultPath\": \"$.error\",",
+              "                \"Next\": \"DescribeError\"",
+              "              }",
+              "            ],",
+              "            \"Next\": \"Wait\"",
+              "          },",
+              "          \"Wait\": {",
+              "            \"Type\": \"Wait\",",
+              "            \"Seconds\": 30,",
+              "            \"Next\": \"Poll\"",
+              "          },",
+              "          \"Poll\": {",
+              "            \"Type\": \"Task\",",
+              "            \"Resource\": \"arn:${Partition}:states:::aws-sdk:cloudformation:describeStacks\",",
+              "            \"Parameters\": {",
+              "              \"StackName.$\": \"$.name\"",
+              "            },",
+              "            \"Retry\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.TaskFailed\"",
+              "                ],",
+              "                \"IntervalSeconds\": 3,",
+              "                \"BackoffRate\": 2,",
+              "                \"MaxAttempts\": 2",
+              "              }",
+              "            ],",
+              "            \"TimeoutSeconds\": 30,",
+              "            \"ResultSelector\": {",
+              "              \"status.$\": \"$.Stacks[0].StackStatus\"",
+              "            },",
+              "            \"ResultPath\": \"$.stack\",",
+              "            \"Catch\": [",
+              "              {",
+              "                \"ErrorEquals\": [",
+              "                  \"States.ALL\"",
+              "                ],",
+              "                \"ResultPath\": \"$.error\",",
+              "                \"Next\": \"DescribeError\"",
+              "              }",
+              "            ],",
+              "            \"Next\": \"PollCheck\"",
+              "          },",
+              "          \"PollCheck\": {",
+              "            \"Type\": \"Choice\",",
+              "            \"Choices\": [",
+              "              {",
+              "                \"Variable\": \"$.stack.status\",",
+              "                \"StringEquals\": \"DELETE_COMPLETE\",",
+              "                \"Next\": \"StackCleanupSucceeded\"",
+              "              },",
+              "              {",
+              "                \"Variable\": \"$.stack.status\",",
+              "                \"StringEquals\": \"DELETE_FAILED\",",
+              "                \"Next\": \"Failed\"",
+              "              }",
+              "            ],",
+              "            \"Default\": \"Wait\"",
+              "          },",
+              "          \"DescribeError\": {",
+              "            \"Type\": \"Choice\",",
+              "            \"Choices\": [",
+              "              {",
+              "                \"And\": [",
+              "                  {",
+              "                    \"Variable\": \"$.error.Cause\",",
+              "                    \"IsPresent\": true",
+              "                  },",
+              "                  {",
+              "                    \"Variable\": \"$.error.Cause\",",
+              "                    \"StringMatches\": \"*does not exist*\"",
+              "                  }",
+              "                ],",
+              "                \"Next\": \"StackCleanupSucceeded\"",
+              "              }",
+              "            ],",
+              "            \"Default\": \"Failed\"",
+              "          },",
+              "          \"Failed\": {",
+              "            \"Type\": \"Pass\",",
+              "            \"Result\": false,",
+              "            \"End\": true",
+              "          },",
+              "          \"StackCleanupSucceeded\": {",
+              "            \"Type\": \"Pass\",",
+              "            \"Result\": true,",
+              "            \"End\": true",
+              "          }",
+              "        }",
+              "      },",
+              "      \"ResultPath\": \"$.results\",",
+              "      \"Next\": \"Summarize\"",
+              "    },",
+              "    \"Summarize\": {",
+              "      \"Type\": \"Pass\",",
+              "      \"Parameters\": {",
+              "        \"failed.$\": \"States.ArrayContains($.results, false)\"",
+              "      },",
+              "      \"Next\": \"Finish\"",
+              "    },",
+              "    \"Finish\": {",
+              "      \"Type\": \"Choice\",",
+              "      \"Choices\": [",
+              "        {",
+              "          \"Variable\": \"$.failed\",",
+              "          \"BooleanEquals\": true,",
+              "          \"Next\": \"ReviewFailures\"",
+              "        }",
+              "      ],",
+              "      \"Default\": \"TeardownSucceeded\"",
+              "    },",
+              "    \"ReviewFailures\": {",
+              "      \"Type\": \"Fail\",",
+              "      \"Error\": \"CleanupIncomplete\",",
+              "      \"Cause\": \"Review execution history for failed stack cleanup.\"",
+              "    },",
+              "    \"TeardownSucceeded\": {",
+              "      \"Type\": \"Succeed\"",
+              "    }",
+              "  }",
+              "}"
+            ]
+          ]
+        },
+        "DefinitionSubstitutions": {
+          "Partition": {
+            "Ref": "AWS::Partition"
+          }
+        }
+      }
+    },
+    "ScheduleGroup": {
+      "Type": "AWS::Scheduler::ScheduleGroup",
+      "Properties": {
+        "Name": "fixit-demo"
+      }
+    },
+    "ScheduleRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "scheduler.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                },
+                "ArnEquals": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/fixit-demo"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "start-only-fixit-teardown",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "states:StartExecution",
+                  "Resource": {
+                    "Ref": "TeardownMachine"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Path": "/fixit-demo/scheduler/",
+        "RoleName": "fixit-demo-schedule-role"
+      }
+    },
+    "Expiry": {
+      "Type": "AWS::Scheduler::Schedule",
+      "Properties": {
+        "Name": "fixit-demo-expiry",
+        "GroupName": {
+          "Ref": "ScheduleGroup"
+        },
+        "ScheduleExpression": "at(2026-12-04T18:00:00)",
+        "ScheduleExpressionTimezone": "UTC",
+        "FlexibleTimeWindow": {
+          "Mode": "OFF"
+        },
+        "State": "ENABLED",
+        "Target": {
+          "Arn": {
+            "Ref": "TeardownMachine"
+          },
+          "RoleArn": {
+            "Fn::GetAtt": [
+              "ScheduleRole",
+              "Arn"
+            ]
+          },
+          "Input": "{}",
+          "RetryPolicy": {
+            "MaximumEventAgeInSeconds": 300,
+            "MaximumRetryAttempts": 2
+          }
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "StateMachineArn": {
+      "Value": {
+        "Ref": "TeardownMachine"
+      }
+    },
+    "ScheduleName": {
+      "Value": {
+        "Ref": "Expiry"
+      }
+    }
+  }
+}

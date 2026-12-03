@@ -1,0 +1,1270 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Digest-pinned Fargate task definitions; no public IPs, migrations or secrets baked into images.",
+  "Parameters": {
+    "AuthImageDigestUri": {
+      "Type": "String",
+      "AllowedPattern": "^.+@sha256:[a-f0-9]{64}$"
+    },
+    "TicketsImageDigestUri": {
+      "Type": "String",
+      "AllowedPattern": "^.+@sha256:[a-f0-9]{64}$"
+    },
+    "ChatImageDigestUri": {
+      "Type": "String",
+      "AllowedPattern": "^.+@sha256:[a-f0-9]{64}$"
+    },
+    "EdgeImageDigestUri": {
+      "Type": "String",
+      "AllowedPattern": "^.+@sha256:[a-f0-9]{64}$"
+    },
+    "MigrationImageDigestUri": {
+      "Type": "String",
+      "AllowedPattern": "^.+@sha256:[a-f0-9]{64}$"
+    },
+    "DbAdminImageDigestUri": {
+      "Type": "String",
+      "AllowedPattern": "^.+@sha256:[a-f0-9]{64}$"
+    },
+    "AuthExecutionRoleArn": {
+      "Type": "String"
+    },
+    "TicketsExecutionRoleArn": {
+      "Type": "String"
+    },
+    "ChatExecutionRoleArn": {
+      "Type": "String"
+    },
+    "EdgeExecutionRoleArn": {
+      "Type": "String"
+    },
+    "MigrationExecutionRoleArn": {
+      "Type": "String"
+    },
+    "DbBootstrapExecutionRoleArn": {
+      "Type": "String"
+    },
+    "DbSetPasswordsExecutionRoleArn": {
+      "Type": "String"
+    },
+    "DbApplyGrantsExecutionRoleArn": {
+      "Type": "String"
+    },
+    "AuthTaskRoleArn": {
+      "Type": "String"
+    },
+    "TicketsTaskRoleArn": {
+      "Type": "String"
+    },
+    "ChatTaskRoleArn": {
+      "Type": "String"
+    },
+    "EdgeTaskRoleArn": {
+      "Type": "String"
+    },
+    "MigrationTaskRoleArn": {
+      "Type": "String"
+    },
+    "AuthDatabaseUrlArn": {
+      "Type": "String"
+    },
+    "TicketsDatabaseUrlArn": {
+      "Type": "String"
+    },
+    "MigrationDatabaseUrlArn": {
+      "Type": "String"
+    },
+    "MasterDatabaseUrlArn": {
+      "Type": "String"
+    },
+    "AuthRuntimePasswordArn": {
+      "Type": "String"
+    },
+    "TicketsRuntimePasswordArn": {
+      "Type": "String"
+    },
+    "MigrationOwnerPasswordArn": {
+      "Type": "String"
+    },
+    "AuthCsrfKeyArn": {
+      "Type": "String"
+    },
+    "AuthTicketsTokenArn": {
+      "Type": "String"
+    },
+    "SharedChatTokenArn": {
+      "Type": "String"
+    },
+    "PasswordBlocklistContentArn": {
+      "Type": "String"
+    },
+    "TicketsNatsTokenArn": {
+      "Type": "String"
+    },
+    "ChatNatsTokenArn": {
+      "Type": "String"
+    },
+    "PublicOrigin": {
+      "Type": "String",
+      "AllowedPattern": "^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$"
+    },
+    "AttachmentsBucketName": {
+      "Type": "String",
+      "AllowedPattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    },
+    "LogGroupPrefix": {
+      "Type": "String",
+      "Default": "/fixit/demo"
+    },
+    "MongoImageDigestUri": {
+      "Type": "String",
+      "AllowedPattern": "^.+@sha256:[a-f0-9]{64}$"
+    },
+    "MongoExecutionRoleArn": {
+      "Type": "String"
+    },
+    "MongoTaskRoleArn": {
+      "Type": "String"
+    },
+    "MongoRootPasswordArn": {
+      "Type": "String"
+    },
+    "MongoChatPasswordArn": {
+      "Type": "String"
+    },
+    "MongoServerCertificateArn": {
+      "Type": "String"
+    },
+    "MongoServerPrivateKeyArn": {
+      "Type": "String"
+    },
+    "MongoCaCertificateArn": {
+      "Type": "String"
+    },
+    "NatsCaCertificateArn": {
+      "Type": "String"
+    },
+    "NatsServerCertificateArn": {
+      "Type": "String"
+    },
+    "NatsServerPrivateKeyArn": {
+      "Type": "String"
+    },
+    "NatsExecutionRoleArn": {
+      "Type": "String"
+    },
+    "NatsImageDigestUri": {
+      "Type": "String",
+      "AllowedPattern": "^.+@sha256:[a-f0-9]{64}$"
+    },
+    "DemoAdminExecutionRoleArn": {
+      "Type": "String"
+    },
+    "DemoAdminPasswordArn": {
+      "Type": "String"
+    },
+    "TunnelImageDigestUri": {
+      "Type": "String",
+      "AllowedPattern": "^.+@sha256:[a-f0-9]{64}$"
+    }
+  },
+  "Resources": {
+    "AuthTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "fixit-auth",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "512",
+        "Memory": "1024",
+        "ExecutionRoleArn": {
+          "Ref": "AuthExecutionRoleArn"
+        },
+        "TaskRoleArn": {
+          "Ref": "AuthTaskRoleArn"
+        },
+        "RuntimePlatform": {
+          "OperatingSystemFamily": "LINUX",
+          "CpuArchitecture": "X86_64"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "auth",
+            "Image": {
+              "Ref": "AuthImageDigestUri"
+            },
+            "Essential": true,
+            "PortMappings": [
+              {
+                "ContainerPort": 3001,
+                "Protocol": "tcp"
+              }
+            ],
+            "Environment": [
+              {
+                "Name": "NODE_ENV",
+                "Value": "production"
+              },
+              {
+                "Name": "AUTH_BIND_HOST",
+                "Value": "0.0.0.0"
+              },
+              {
+                "Name": "AUTH_PUBLIC_ORIGIN",
+                "Value": {
+                  "Ref": "PublicOrigin"
+                }
+              },
+              {
+                "Name": "AUTH_LOGIN_RATE_LIMIT",
+                "Value": "20"
+              },
+              {
+                "Name": "AUTH_ADMIN_RATE_LIMIT",
+                "Value": "60"
+              },
+              {
+                "Name": "AUTH_ACTIVATION_RATE_LIMIT",
+                "Value": "20"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "AUTH_DATABASE_URL",
+                "ValueFrom": {
+                  "Ref": "AuthDatabaseUrlArn"
+                }
+              },
+              {
+                "Name": "AUTH_CSRF_KEY",
+                "ValueFrom": {
+                  "Ref": "AuthCsrfKeyArn"
+                }
+              },
+              {
+                "Name": "AUTH_TICKETS_SERVICE_TOKEN",
+                "ValueFrom": {
+                  "Ref": "AuthTicketsTokenArn"
+                }
+              },
+              {
+                "Name": "AUTH_CHAT_SERVICE_TOKEN",
+                "ValueFrom": {
+                  "Ref": "SharedChatTokenArn"
+                }
+              },
+              {
+                "Name": "AUTH_PASSWORD_BLOCKLIST_CONTENT",
+                "ValueFrom": {
+                  "Ref": "PasswordBlocklistContentArn"
+                }
+              }
+            ],
+            "HealthCheck": {
+              "Command": [
+                "CMD",
+                "node",
+                "-e",
+                "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+              ],
+              "Interval": 30,
+              "Timeout": 3,
+              "Retries": 3,
+              "StartPeriod": 30
+            },
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/auth"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "TicketsTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "fixit-tickets",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "512",
+        "Memory": "1024",
+        "ExecutionRoleArn": {
+          "Ref": "TicketsExecutionRoleArn"
+        },
+        "TaskRoleArn": {
+          "Ref": "TicketsTaskRoleArn"
+        },
+        "RuntimePlatform": {
+          "OperatingSystemFamily": "LINUX",
+          "CpuArchitecture": "X86_64"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "tickets",
+            "Image": {
+              "Ref": "TicketsImageDigestUri"
+            },
+            "Essential": true,
+            "PortMappings": [
+              {
+                "ContainerPort": 3002,
+                "Protocol": "tcp"
+              }
+            ],
+            "Environment": [
+              {
+                "Name": "NODE_ENV",
+                "Value": "production"
+              },
+              {
+                "Name": "TICKETS_BIND_HOST",
+                "Value": "0.0.0.0"
+              },
+              {
+                "Name": "AUTH_INTERNAL_URL",
+                "Value": "http://auth.fixit.internal:3001"
+              },
+              {
+                "Name": "TICKETS_PUBLIC_ORIGIN",
+                "Value": {
+                  "Ref": "PublicOrigin"
+                }
+              },
+              {
+                "Name": "TICKETS_ATTACHMENT_BUCKET",
+                "Value": {
+                  "Ref": "AttachmentsBucketName"
+                }
+              },
+              {
+                "Name": "AWS_REGION",
+                "Value": {
+                  "Ref": "AWS::Region"
+                }
+              },
+              {
+                "Name": "TICKETS_NATS_URL",
+                "Value": "tls://nats.fixit.internal:4222"
+              },
+              {
+                "Name": "TICKETS_NATS_USER",
+                "Value": "tickets"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "TICKETS_DATABASE_URL",
+                "ValueFrom": {
+                  "Ref": "TicketsDatabaseUrlArn"
+                }
+              },
+              {
+                "Name": "TICKETS_AUTH_SERVICE_TOKEN",
+                "ValueFrom": {
+                  "Ref": "AuthTicketsTokenArn"
+                }
+              },
+              {
+                "Name": "TICKETS_CHAT_SERVICE_TOKEN",
+                "ValueFrom": {
+                  "Ref": "SharedChatTokenArn"
+                }
+              },
+              {
+                "Name": "TICKETS_NATS_TOKEN",
+                "ValueFrom": {
+                  "Ref": "TicketsNatsTokenArn"
+                }
+              },
+              {
+                "Name": "TICKETS_NATS_CA_PEM",
+                "ValueFrom": {
+                  "Ref": "NatsCaCertificateArn"
+                }
+              }
+            ],
+            "HealthCheck": {
+              "Command": [
+                "CMD",
+                "node",
+                "-e",
+                "fetch('http://127.0.0.1:3002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+              ],
+              "Interval": 30,
+              "Timeout": 3,
+              "Retries": 3,
+              "StartPeriod": 30
+            },
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/tickets"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "ChatTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "fixit-chat",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "512",
+        "Memory": "1024",
+        "ExecutionRoleArn": {
+          "Ref": "ChatExecutionRoleArn"
+        },
+        "TaskRoleArn": {
+          "Ref": "ChatTaskRoleArn"
+        },
+        "RuntimePlatform": {
+          "OperatingSystemFamily": "LINUX",
+          "CpuArchitecture": "X86_64"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "chat",
+            "Image": {
+              "Ref": "ChatImageDigestUri"
+            },
+            "Essential": true,
+            "PortMappings": [
+              {
+                "ContainerPort": 4000,
+                "Protocol": "tcp"
+              }
+            ],
+            "Environment": [
+              {
+                "Name": "NODE_ENV",
+                "Value": "production"
+              },
+              {
+                "Name": "AUTH_URL",
+                "Value": "http://auth.fixit.internal:3001"
+              },
+              {
+                "Name": "TICKETS_URL",
+                "Value": "http://tickets.fixit.internal:3002"
+              },
+              {
+                "Name": "PUBLIC_ORIGIN",
+                "Value": {
+                  "Ref": "PublicOrigin"
+                }
+              },
+              {
+                "Name": "MONGO_HOST",
+                "Value": "mongo.fixit.internal"
+              },
+              {
+                "Name": "MONGO_PORT",
+                "Value": "27017"
+              },
+              {
+                "Name": "MONGO_DATABASE",
+                "Value": "fixit_chat"
+              },
+              {
+                "Name": "MONGO_USERNAME",
+                "Value": "fixit_chat_app"
+              },
+              {
+                "Name": "CHAT_NATS_URL",
+                "Value": "tls://nats.fixit.internal:4222"
+              },
+              {
+                "Name": "CHAT_NATS_USER",
+                "Value": "chat"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "CHAT_SERVICE_TOKEN",
+                "ValueFrom": {
+                  "Ref": "SharedChatTokenArn"
+                }
+              },
+              {
+                "Name": "CHAT_NATS_TOKEN",
+                "ValueFrom": {
+                  "Ref": "ChatNatsTokenArn"
+                }
+              },
+              {
+                "Name": "MONGO_PASSWORD",
+                "ValueFrom": {
+                  "Ref": "MongoChatPasswordArn"
+                }
+              },
+              {
+                "Name": "MONGO_TLS_CA_PEM",
+                "ValueFrom": {
+                  "Ref": "MongoCaCertificateArn"
+                }
+              },
+              {
+                "Name": "CHAT_NATS_CA_PEM",
+                "ValueFrom": {
+                  "Ref": "NatsCaCertificateArn"
+                }
+              }
+            ],
+            "HealthCheck": {
+              "Command": [
+                "CMD",
+                "node",
+                "-e",
+                "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+              ],
+              "Interval": 30,
+              "Timeout": 3,
+              "Retries": 3,
+              "StartPeriod": 45
+            },
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/chat"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "EdgeTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "fixit-edge",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "512",
+        "Memory": "1024",
+        "ExecutionRoleArn": {
+          "Ref": "EdgeExecutionRoleArn"
+        },
+        "TaskRoleArn": {
+          "Ref": "EdgeTaskRoleArn"
+        },
+        "RuntimePlatform": {
+          "OperatingSystemFamily": "LINUX",
+          "CpuArchitecture": "X86_64"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "edge",
+            "Image": {
+              "Ref": "EdgeImageDigestUri"
+            },
+            "Essential": true,
+            "PortMappings": [
+              {
+                "ContainerPort": 8080,
+                "Protocol": "tcp"
+              }
+            ],
+            "HealthCheck": {
+              "Command": [
+                "CMD",
+                "wget",
+                "-q",
+                "-O",
+                "/dev/null",
+                "http://127.0.0.1:8080/health"
+              ],
+              "Interval": 30,
+              "Timeout": 3,
+              "Retries": 3,
+              "StartPeriod": 15
+            },
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/edge"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            }
+          },
+          {
+            "Name": "tunnel",
+            "Image": {
+              "Ref": "TunnelImageDigestUri"
+            },
+            "Essential": true,
+            "Command": [
+              "tunnel",
+              "--no-autoupdate",
+              "--protocol",
+              "http2",
+              "--url",
+              "http://127.0.0.1:8080"
+            ],
+            "DependsOn": [
+              {
+                "ContainerName": "edge",
+                "Condition": "HEALTHY"
+              }
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/edge"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "MigrationTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "fixit-migration",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "512",
+        "Memory": "1024",
+        "ExecutionRoleArn": {
+          "Ref": "MigrationExecutionRoleArn"
+        },
+        "TaskRoleArn": {
+          "Ref": "MigrationTaskRoleArn"
+        },
+        "RuntimePlatform": {
+          "OperatingSystemFamily": "LINUX",
+          "CpuArchitecture": "X86_64"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "migration",
+            "Image": {
+              "Ref": "MigrationImageDigestUri"
+            },
+            "Essential": true,
+            "Secrets": [
+              {
+                "Name": "DATABASE_URL",
+                "ValueFrom": {
+                  "Ref": "MigrationDatabaseUrlArn"
+                }
+              }
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/migration"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            },
+            "Environment": [
+              {
+                "Name": "SSL_CERT_FILE",
+                "Value": "/etc/ssl/certs/fixit-rds.pem"
+              }
+            ],
+            "Command": [
+              "sh",
+              "-ec",
+              "export DATABASE_URL=\"${DATABASE_URL%%\\?*}?sslmode=require&sslaccept=strict\"; exec timeout --kill-after=10s 7m npm run db:migrate"
+            ]
+          }
+        ]
+      }
+    },
+    "DbBootstrapTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "fixit-db-bootstrap",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "256",
+        "Memory": "512",
+        "ExecutionRoleArn": {
+          "Ref": "DbBootstrapExecutionRoleArn"
+        },
+        "TaskRoleArn": {
+          "Ref": "MigrationTaskRoleArn"
+        },
+        "RuntimePlatform": {
+          "OperatingSystemFamily": "LINUX",
+          "CpuArchitecture": "X86_64"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "db-admin",
+            "Image": {
+              "Ref": "DbAdminImageDigestUri"
+            },
+            "Essential": true,
+            "Environment": [
+              {
+                "Name": "DB_ADMIN_ACTION",
+                "Value": "bootstrap"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "DATABASE_URL",
+                "ValueFrom": {
+                  "Ref": "MasterDatabaseUrlArn"
+                }
+              }
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/db-admin"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "DbSetPasswordsTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "fixit-db-set-passwords",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "256",
+        "Memory": "512",
+        "ExecutionRoleArn": {
+          "Ref": "DbSetPasswordsExecutionRoleArn"
+        },
+        "TaskRoleArn": {
+          "Ref": "MigrationTaskRoleArn"
+        },
+        "RuntimePlatform": {
+          "OperatingSystemFamily": "LINUX",
+          "CpuArchitecture": "X86_64"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "db-admin",
+            "Image": {
+              "Ref": "DbAdminImageDigestUri"
+            },
+            "Essential": true,
+            "Environment": [
+              {
+                "Name": "DB_ADMIN_ACTION",
+                "Value": "set-passwords"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "DATABASE_URL",
+                "ValueFrom": {
+                  "Ref": "MasterDatabaseUrlArn"
+                }
+              },
+              {
+                "Name": "FIXIT_AUTH_PASSWORD",
+                "ValueFrom": {
+                  "Ref": "AuthRuntimePasswordArn"
+                }
+              },
+              {
+                "Name": "FIXIT_TICKETS_PASSWORD",
+                "ValueFrom": {
+                  "Ref": "TicketsRuntimePasswordArn"
+                }
+              },
+              {
+                "Name": "FIXIT_MIGRATION_PASSWORD",
+                "ValueFrom": {
+                  "Ref": "MigrationOwnerPasswordArn"
+                }
+              }
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/db-admin"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "DbApplyGrantsTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "fixit-db-grants",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "256",
+        "Memory": "512",
+        "ExecutionRoleArn": {
+          "Ref": "DbApplyGrantsExecutionRoleArn"
+        },
+        "TaskRoleArn": {
+          "Ref": "MigrationTaskRoleArn"
+        },
+        "RuntimePlatform": {
+          "OperatingSystemFamily": "LINUX",
+          "CpuArchitecture": "X86_64"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "db-admin",
+            "Image": {
+              "Ref": "DbAdminImageDigestUri"
+            },
+            "Essential": true,
+            "Environment": [
+              {
+                "Name": "DB_ADMIN_ACTION",
+                "Value": "apply-grants"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "DATABASE_URL",
+                "ValueFrom": {
+                  "Ref": "MigrationDatabaseUrlArn"
+                }
+              }
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/db-admin"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "MongoTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "fixit-mongo",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "512",
+        "Memory": "1024",
+        "ExecutionRoleArn": {
+          "Ref": "MongoExecutionRoleArn"
+        },
+        "TaskRoleArn": {
+          "Ref": "MongoTaskRoleArn"
+        },
+        "RuntimePlatform": {
+          "OperatingSystemFamily": "LINUX",
+          "CpuArchitecture": "X86_64"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "mongo",
+            "Image": {
+              "Ref": "MongoImageDigestUri"
+            },
+            "Essential": true,
+            "PortMappings": [
+              {
+                "ContainerPort": 27017,
+                "Protocol": "tcp"
+              }
+            ],
+            "Environment": [
+              {
+                "Name": "MONGO_ROOT_USERNAME",
+                "Value": "fixit_mongo_admin"
+              },
+              {
+                "Name": "MONGO_CHAT_USERNAME",
+                "Value": "fixit_chat_app"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "MONGO_ROOT_PASSWORD",
+                "ValueFrom": {
+                  "Ref": "MongoRootPasswordArn"
+                }
+              },
+              {
+                "Name": "MONGO_CHAT_PASSWORD",
+                "ValueFrom": {
+                  "Ref": "MongoChatPasswordArn"
+                }
+              },
+              {
+                "Name": "MONGO_TLS_CA_PEM",
+                "ValueFrom": {
+                  "Ref": "MongoCaCertificateArn"
+                }
+              },
+              {
+                "Name": "MONGO_TLS_CERT_PEM",
+                "ValueFrom": {
+                  "Ref": "MongoServerCertificateArn"
+                }
+              },
+              {
+                "Name": "MONGO_TLS_KEY_PEM",
+                "ValueFrom": {
+                  "Ref": "MongoServerPrivateKeyArn"
+                }
+              }
+            ],
+            "HealthCheck": {
+              "Command": [
+                "CMD",
+                "mongosh",
+                "--quiet",
+                "--norc",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "27017",
+                "--tls",
+                "--tlsCAFile",
+                "/run/fixit-mongo/ca.pem",
+                "--file",
+                "/usr/local/bin/fixit-mongo-healthcheck.js"
+              ],
+              "Interval": 30,
+              "Timeout": 5,
+              "Retries": 3,
+              "StartPeriod": 60
+            },
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/mongo"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            },
+            "MountPoints": [
+              {
+                "SourceVolume": "data",
+                "ContainerPath": "/data/db",
+                "ReadOnly": false
+              }
+            ],
+            "StopTimeout": 120
+          }
+        ],
+        "Volumes": [
+          {
+            "Name": "data",
+            "ConfiguredAtLaunch": true
+          }
+        ]
+      }
+    },
+    "NatsTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "fixit-nats",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "256",
+        "Memory": "512",
+        "ExecutionRoleArn": {
+          "Ref": "NatsExecutionRoleArn"
+        },
+        "RuntimePlatform": {
+          "OperatingSystemFamily": "LINUX",
+          "CpuArchitecture": "X86_64"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "nats",
+            "Image": {
+              "Ref": "NatsImageDigestUri"
+            },
+            "Essential": true,
+            "PortMappings": [
+              {
+                "ContainerPort": 4222,
+                "Protocol": "tcp"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "NATS_TLS_CA_PEM",
+                "ValueFrom": {
+                  "Ref": "NatsCaCertificateArn"
+                }
+              },
+              {
+                "Name": "NATS_TLS_CERT_PEM",
+                "ValueFrom": {
+                  "Ref": "NatsServerCertificateArn"
+                }
+              },
+              {
+                "Name": "NATS_TLS_KEY_PEM",
+                "ValueFrom": {
+                  "Ref": "NatsServerPrivateKeyArn"
+                }
+              },
+              {
+                "Name": "NATS_TICKETS_PASSWORD",
+                "ValueFrom": {
+                  "Ref": "TicketsNatsTokenArn"
+                }
+              },
+              {
+                "Name": "NATS_CHAT_PASSWORD",
+                "ValueFrom": {
+                  "Ref": "ChatNatsTokenArn"
+                }
+              }
+            ],
+            "HealthCheck": {
+              "Command": [
+                "CMD",
+                "node",
+                "/app/nats-health.mjs"
+              ],
+              "Interval": 30,
+              "Timeout": 5,
+              "Retries": 3,
+              "StartPeriod": 45
+            },
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/nats"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            },
+            "MountPoints": [
+              {
+                "SourceVolume": "data",
+                "ContainerPath": "/data/jetstream",
+                "ReadOnly": false
+              }
+            ],
+            "User": "1000:1000",
+            "StopTimeout": 120
+          }
+        ],
+        "Volumes": [
+          {
+            "Name": "data",
+            "ConfiguredAtLaunch": true
+          }
+        ]
+      }
+    },
+    "DemoAdminTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "fixit-demo-admin",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "NetworkMode": "awsvpc",
+        "Cpu": "256",
+        "Memory": "512",
+        "ExecutionRoleArn": {
+          "Ref": "DemoAdminExecutionRoleArn"
+        },
+        "TaskRoleArn": {
+          "Ref": "MigrationTaskRoleArn"
+        },
+        "RuntimePlatform": {
+          "OperatingSystemFamily": "LINUX",
+          "CpuArchitecture": "X86_64"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "demo-admin",
+            "Image": {
+              "Ref": "AuthImageDigestUri"
+            },
+            "Essential": true,
+            "Environment": [
+              {
+                "Name": "NODE_ENV",
+                "Value": "production"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "AUTH_DATABASE_URL",
+                "ValueFrom": {
+                  "Ref": "AuthDatabaseUrlArn"
+                }
+              },
+              {
+                "Name": "FIXIT_DEMO_BOOTSTRAP_PASSWORD",
+                "ValueFrom": {
+                  "Ref": "DemoAdminPasswordArn"
+                }
+              }
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Fn::Sub": "${LogGroupPrefix}/db-admin"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "task"
+              }
+            },
+            "Command": [
+              "timeout",
+              "--kill-after=10s",
+              "7m",
+              "node",
+              "dist/services/auth/src/admin-cli.js",
+              "bootstrap-demo",
+              "admin@example.invalid"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "AuthTaskDefinitionArn": {
+      "Value": {
+        "Ref": "AuthTask"
+      }
+    },
+    "TicketsTaskDefinitionArn": {
+      "Value": {
+        "Ref": "TicketsTask"
+      }
+    },
+    "ChatTaskDefinitionArn": {
+      "Value": {
+        "Ref": "ChatTask"
+      }
+    },
+    "EdgeTaskDefinitionArn": {
+      "Value": {
+        "Ref": "EdgeTask"
+      }
+    },
+    "MigrationTaskDefinitionArn": {
+      "Value": {
+        "Ref": "MigrationTask"
+      }
+    },
+    "DbBootstrapTaskDefinitionArn": {
+      "Value": {
+        "Ref": "DbBootstrapTask"
+      }
+    },
+    "DbSetPasswordsTaskDefinitionArn": {
+      "Value": {
+        "Ref": "DbSetPasswordsTask"
+      }
+    },
+    "DbApplyGrantsTaskDefinitionArn": {
+      "Value": {
+        "Ref": "DbApplyGrantsTask"
+      }
+    },
+    "MongoTaskDefinitionArn": {
+      "Value": {
+        "Ref": "MongoTask"
+      }
+    },
+    "NatsTaskDefinitionArn": {
+      "Value": {
+        "Ref": "NatsTask"
+      }
+    },
+    "DemoAdminTaskDefinitionArn": {
+      "Value": {
+        "Ref": "DemoAdminTask"
+      }
+    }
+  }
+}
