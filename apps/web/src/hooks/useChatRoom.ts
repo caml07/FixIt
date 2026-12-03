@@ -208,6 +208,9 @@ export function useChatRoom({
 
     let disposed = false;
     let connectionEpoch = 0;
+    let joining = false;
+    let joined = false;
+    let accessDenied = false;
     setState("connecting");
     setError(null);
     const socket = io({
@@ -220,8 +223,9 @@ export function useChatRoom({
     });
     socketRef.current = socket;
 
-    socket.on("connect", async () => {
-      if (disposed) return;
+    async function joinRoom() {
+      if (disposed || joining || !socket.connected || accessDenied) return;
+      joining = true;
       const epoch = ++connectionEpoch;
       setState("connecting");
       setError(null);
@@ -232,23 +236,37 @@ export function useChatRoom({
         if (disposed || epoch !== connectionEpoch) return;
         if (!ack.ok) throw chatApiError(ack.error);
         const recovered = await loadHistory();
-        if (!disposed && epoch === connectionEpoch && recovered) setState("connected");
+        if (!disposed && epoch === connectionEpoch && recovered) {
+          joined = true;
+          setState("connected");
+        }
       } catch (cause) {
         if (!disposed && epoch === connectionEpoch) {
-          if (cause instanceof ApiError && [401, 403, 404].includes(cause.status))
+          if (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) {
+            accessDenied = true;
             clearHistory();
+          }
           setState("error");
           reportError(cause);
         }
+      } finally {
+        if (epoch === connectionEpoch) joining = false;
       }
+    }
+
+    socket.on("connect", () => {
+      accessDenied = false;
+      void joinRoom();
     });
 
     socket.on("chat:message", (message: ChatMessage) => {
-      if (!disposed) mergeMessages([message]);
+      if (!disposed && !accessDenied) mergeMessages([message]);
     });
     socket.on("disconnect", () => {
       if (!disposed) {
         connectionEpoch++;
+        joining = false;
+        joined = false;
         request.current?.abort();
         request.current = null;
         setLoadingOlder(false);
@@ -256,6 +274,28 @@ export function useChatRoom({
         reportError(new TypeError("The live conversation connection was interrupted."));
       }
     });
+
+    // A successful WebSocket handshake does not guarantee that the room join
+    // or an individual broadcast succeeded. Recover from persisted history.
+    const timer = window.setInterval(() => {
+      if (disposed || !socket.connected || accessDenied || joining) return;
+      if (!joined) {
+        void joinRoom();
+        return;
+      }
+      if (request.current || pendingMessage.current) return;
+      const epoch = connectionEpoch;
+      void loadHistory().catch((cause) => {
+        if (disposed || epoch !== connectionEpoch) return;
+        if (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) {
+          accessDenied = true;
+          joined = false;
+          clearHistory();
+          setState("error");
+          reportError(cause);
+        }
+      });
+    }, 5000);
     socket.on("connect_error", (cause: unknown) => {
       if (!disposed) {
         setState("offline");
@@ -277,14 +317,11 @@ export function useChatRoom({
 
     return () => {
       disposed = true;
+      window.clearInterval(timer);
       pendingMessage.current = null;
       request.current?.abort();
       request.current = null;
-      if (socket.connected) {
-        socket.emit("ticket:leave", { ticketId }, () => socket.disconnect());
-      } else {
-        socket.disconnect();
-      }
+      socket.disconnect();
       socketRef.current = null;
     };
   }, [clearHistory, enabled, loadHistory, mergeMessages, reportError, ticketId]);

@@ -380,9 +380,7 @@ export function NewTicketPage() {
             </Link>
             <button
               className="button button-primary"
-              disabled={
-                pending || title.trim().length < 5 || description.trim().length < 10
-              }
+              disabled={pending || !title.trim() || !description.trim()}
               type="submit"
             >
               {pending ? "Submitting…" : "Submit request"}

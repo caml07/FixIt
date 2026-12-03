@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -42,6 +43,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   socket.on.mockClear();
 });
@@ -120,6 +122,32 @@ it("creates a request and edits it before claim through the real forms", async (
   );
   await screen.findByRole("heading", { name: "Updated synthetic request" });
 });
+it("submits a ticket with short non-empty required fields and no optional details", async () => {
+  const created = { ...openTicket, title: "prueba", description: "prueba", version: 1 };
+  const create = vi.spyOn(ticketsApi, "create").mockResolvedValue(created);
+  vi.mocked(ticketsApi.get).mockResolvedValue(created);
+  start("/requests/new");
+  await screen.findByRole("heading", { name: "New request" });
+  fill(/Subject/, "prueba");
+  fill(/What happened/, "prueba");
+  const submit = screen.getByRole<HTMLButtonElement>("button", {
+    name: /Submit request/,
+  });
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "prueba",
+        description: "prueba",
+        location: undefined,
+        equipment: undefined,
+      }),
+      reporter,
+    ),
+  );
+  await screen.findByRole("heading", { name: "prueba" });
+});
 it("handles a claim conflict without navigating to the restricted ticket", async () => {
   vi.mocked(authApi.current).mockResolvedValue({
     user: agent,
@@ -133,6 +161,40 @@ it("handles a claim conflict without navigating to the restricted ticket", async
   await waitFor(() => expect(claim).toHaveBeenCalled());
   await waitFor(() => expect(ticketsApi.list).toHaveBeenCalledTimes(2));
   expect(window.location.pathname).toBe("/inbox");
+});
+it("refreshes the available inbox without a socket notification or page reload", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  vi.mocked(authApi.current).mockResolvedValue({
+    user: agent,
+    mustChangePassword: false,
+  });
+  vi.mocked(ticketsApi.list).mockResolvedValue([]);
+  start("/inbox");
+  await screen.findByText("Nothing in this view");
+  vi.mocked(ticketsApi.list).mockResolvedValue([
+    { ...openTicket, title: "New incoming ticket" },
+  ]);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(screen.getAllByText("New incoming ticket").length).toBeGreaterThan(0);
+});
+it("unlocks the reporter conversation on an assignment even if the notification was lost", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  start("/tickets/" + openTicket.id);
+  await screen.findByText("Conversation opens after assignment");
+  vi.mocked(ticketsApi.get).mockResolvedValue({
+    ...openTicket,
+    status: "ASSIGNED",
+    assigneeId: agent.userId,
+    priority: null,
+    version: 2,
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(screen.queryByText("Conversation opens after assignment")).toBeNull();
+  expect(screen.getByText("Connecting", { exact: true })).toBeTruthy();
 });
 it("admin provisions a masked temporary credential, protects initial admin and disables another account", async () => {
   vi.mocked(authApi.current).mockResolvedValue({

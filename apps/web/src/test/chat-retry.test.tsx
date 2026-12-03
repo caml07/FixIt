@@ -19,9 +19,60 @@ const socket = vi.hoisted(() => {
 vi.mock("socket.io-client", () => ({ io: () => socket }));
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   socket.handlers.clear();
+});
+
+it("retries a failed room join automatically and recovers a missed broadcast from history", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const message = {
+    id: "missed",
+    createdAt: new Date(0).toISOString(),
+    body: "Persisted message",
+  };
+  const historyFetch = vi.fn().mockImplementation(
+    async () =>
+      new Response(JSON.stringify({ data: { items: [], nextCursor: null } }), {
+        status: 200,
+      }),
+  );
+  vi.stubGlobal("fetch", historyFetch);
+  let attempts = 0;
+  socket.timeout.mockImplementation(() => ({
+    emitWithAck: async () =>
+      ++attempts === 1
+        ? { ok: false, error: { code: "DEPENDENCY_UNAVAILABLE" } }
+        : { ok: true },
+  }));
+  const { useChatRoom } = await import("../hooks/useChatRoom");
+  const { result, unmount } = renderHook(() =>
+    useChatRoom({ ticketId: "ticket", enabled: true, canSend: true }),
+  );
+  await act(async () => {
+    socket.handlers.get("connect")?.();
+  });
+  expect(result.current.state).toBe("error");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(result.current.state).toBe("connected");
+  historyFetch.mockImplementation(
+    async () =>
+      new Response(JSON.stringify({ data: { items: [message], nextCursor: null } }), {
+        status: 200,
+      }),
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(result.current.messages).toEqual([message]);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(result.current.messages).toEqual([message]);
+  unmount();
 });
 
 it("reuses the message id when a send times out and is retried", async () => {

@@ -522,7 +522,7 @@ function DetailsPanel({
             disabled={
               saving ||
               priorityValue === ticket.priority ||
-              (Boolean(ticket.priority) && reason.trim().length < 10)
+              (Boolean(ticket.priority) && !reason.trim())
             }
             onClick={savePriority}
             type="button"
@@ -725,11 +725,15 @@ function TicketDetailView({
     ) : ticket.status === "ASSIGNED" && isAssignedAgent ? (
       <button
         className="button button-primary"
-        disabled={actionPending}
+        disabled={actionPending || !ticket.priority}
         onClick={() => runStatusAction("IN_PROGRESS", "Work started.")}
         type="button"
       >
-        {actionPending ? "Updating…" : "Start work"}
+        {actionPending
+          ? "Updating…"
+          : !ticket.priority
+            ? "Set priority to start work"
+            : "Start work"}
         <ArrowRight size={16} />
       </button>
     ) : ticket.status === "IN_PROGRESS" && isAssignedAgent ? (
@@ -925,7 +929,12 @@ export function TicketDetailPage() {
         setError(null);
       })
       .catch((cause) => {
-        if (active) setError(cause);
+        if (
+          active &&
+          cause instanceof ApiError &&
+          [401, 403, 404].includes(cause.status)
+        )
+          setError(cause);
       });
     loadEvents(ticketId)
       .then((items) => {

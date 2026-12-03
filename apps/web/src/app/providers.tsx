@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { io } from "socket.io-client";
@@ -177,6 +178,7 @@ export function TicketsProvider({ children, user }: PropsWithChildren<{ user: Us
   const [categoriesError, setCategoriesError] = useState<unknown | null>(null);
   const [ticketSignal, setTicketSignal] =
     useState<TicketsContextValue["ticketSignal"]>(null);
+  const listRequest = useRef(0);
   const { expireSession } = useAuth();
   const { showToast } = useToast();
 
@@ -192,7 +194,8 @@ export function TicketsProvider({ children, user }: PropsWithChildren<{ user: Us
     [expireSession],
   );
 
-  const replaceTicket = useCallback((updated: Ticket) => {
+  const replaceTicket = useCallback((updated: Ticket, invalidateList = true) => {
+    if (invalidateList) listRequest.current++;
     setTickets((current) => {
       const exists = current.some((ticket) => ticket.id === updated.id);
       return exists
@@ -201,19 +204,28 @@ export function TicketsProvider({ children, user }: PropsWithChildren<{ user: Us
     });
   }, []);
 
-  const refresh = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const items = await withAuthFailure(() => ticketsApi.list(user));
-      setTickets(items);
-    } catch (cause) {
-      setError(cause);
-      throw cause;
-    } finally {
-      setIsLoading(false);
-    }
-  }, [user, withAuthFailure]);
+  const refresh = useCallback(
+    async (background = false) => {
+      const requestId = ++listRequest.current;
+      if (!background) {
+        setIsLoading(true);
+        setError(null);
+      }
+      try {
+        const items = await withAuthFailure(() => ticketsApi.list(user));
+        if (requestId === listRequest.current) {
+          setTickets(items);
+          setError(null);
+        }
+      } catch (cause) {
+        if (!background && requestId === listRequest.current) setError(cause);
+        throw cause;
+      } finally {
+        if (!background) setIsLoading(false);
+      }
+    },
+    [user, withAuthFailure],
+  );
 
   useEffect(() => {
     if (isPreviewTickets()) return;
@@ -226,7 +238,7 @@ export function TicketsProvider({ children, user }: PropsWithChildren<{ user: Us
     socket.on("connect", () => {
       if (connectedBefore) {
         setTicketSignal({ ticketId: null, version: 0 });
-        void refresh().catch(() => undefined);
+        void refresh(true).catch(() => undefined);
       }
       connectedBefore = true;
     });
@@ -239,7 +251,7 @@ export function TicketsProvider({ children, user }: PropsWithChildren<{ user: Us
       )
         return;
       setTicketSignal(signal);
-      void refresh().catch(() => undefined);
+      void refresh(true).catch(() => undefined);
       showToast("Ticket activity updated.", "info");
     });
     socket.on(
@@ -260,20 +272,32 @@ export function TicketsProvider({ children, user }: PropsWithChildren<{ user: Us
   }, [refresh, showToast]);
 
   useMountEffect(() => {
+    if (isPreviewTickets()) return;
     let active = true;
-    withAuthFailure(() => ticketsApi.list(user))
-      .then((items) => {
-        if (active) {
-          setTickets(items);
-          setError(null);
-        }
-      })
-      .catch((cause) => {
-        if (active) setError(cause);
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
+    let refreshing = false;
+    // Socket notifications are best-effort and new tickets are not pushed
+    // to unassigned agents. Reconcile from the authorized REST endpoints.
+    const timer = window.setInterval(() => {
+      if (refreshing) return;
+      refreshing = true;
+      void refresh(true)
+        .then(() => {
+          if (active) setTicketSignal({ ticketId: null, version: 0 });
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          refreshing = false;
+        });
+    }, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  });
+
+  useMountEffect(() => {
+    let active = true;
+    void refresh().catch(() => undefined);
     withAuthFailure(() => ticketsApi.categories())
       .then((items) => {
         if (active) {
@@ -292,7 +316,7 @@ export function TicketsProvider({ children, user }: PropsWithChildren<{ user: Us
   const loadTicket = useCallback(
     async (ticketId: string) => {
       const ticket = await withAuthFailure(() => ticketsApi.get(ticketId, user));
-      replaceTicket(ticket);
+      replaceTicket(ticket, false);
       return ticket;
     },
     [replaceTicket, user, withAuthFailure],
