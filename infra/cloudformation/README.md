@@ -1,5 +1,8 @@
 # FixIt CloudFormation preflight
 
+**Operación actual:** la foundation y este registro histórico no son instrucciones de arranque del runtime integrado. Usar [runbook AWS consolidado](../cloud/README.md) y [checkpoint 025](../../docs/025.Cloud-Final-Checkpoint.md). No aplicar templates históricos al entorno existente.
+
+
 **Foundation deployed and verified on 2026-11-23.** See [deployment record](DEPLOYMENT-2026-11-23.md) for account preflight, commands and results. The instructions below are historical/reusable preflight procedures; do not recreate the existing stack. Smoke/runtime not deployed. No EC2 instances created. This directory does not demonstrate the integrated FixIt application.
 
 ## Templates and local checks

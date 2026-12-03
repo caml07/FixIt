@@ -1,5 +1,8 @@
 # Contexto de trabajo de FixIt
 
+**Entrega académica:** [README](README.md), [RUNBOOK](RUNBOOK.md), [guía Web](docs/026.Web-Guide.md), [Cloud](docs/004.Cloud.md) y [025](docs/025.Cloud-Final-Checkpoint.md). El runtime es temporal; no asumir que el URL sigue activo tras expiración.
+
+
 Antes de intervenir, consulta el [tablero de estado y gates](docs/011.Gates.md) para identificar el corte de Git, los responsables y las decisiones abiertas. Usa [AGENTS.md](AGENTS.md) para las reglas de trabajo y el [índice](docs/000.INDEX.md) para localizar la referencia de cada tema.
 
 ## Alcance

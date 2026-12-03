@@ -2,7 +2,7 @@
 
 ## Prioridad actual — 2 diciembre 2026
 
-Retomar desde [025 · Cloud final](docs/025.Cloud-Final-Checkpoint.md) y [runbook de defensa](infra/cloud/DEFENSE-RUNBOOK.md), en worktree 8a7c rama cloud/recovery-eduardo. Seis servicios AWS activos; no repetir migraciones ni iniciar perfiles locales innecesariamente. Prioridad: entregar informe F, capturas, costos, PowerPoint y video; recuperar/pausar solo de forma controlada. Scheduler 4 dic 12:00 Managua; limpieza residual pendiente. El corte local siguiente es histórico.
+Retomar desde [025 · Cloud final](docs/025.Cloud-Final-Checkpoint.md) y [runbook AWS](infra/cloud/README.md), en worktree 8a7c rama cloud/recovery-eduardo. Seis servicios AWS activos; no repetir migraciones ni iniciar perfiles locales innecesariamente. Prioridad: entregar informe F, capturas, costos, PowerPoint y video; recuperar/pausar solo de forma controlada. Scheduler 4 dic 12:00 Managua; limpieza residual pendiente. El corte local siguiente es histórico.
 
 Leer [tablero](docs/011.Gates.md), [G1](docs/010.G1-Contracts.md), [runbook](infra/local/README.md) y [evidencia](docs/019.Local-Verification.md). No repetir el historial de producto aquí.
 

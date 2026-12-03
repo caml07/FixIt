@@ -1,6 +1,6 @@
 # FixIt — integración local de los servicios
 
-Entorno desechable para validar el contrato 0.6.0 con los servicios reales. No usa AWS, bases compartidas ni cuentas institucionales. Solo datos sintéticos.
+Entorno desechable para validar la aplicación integrada (candidato 0.7.0) con los servicios reales. No usa AWS, bases compartidas ni cuentas institucionales. Solo datos sintéticos.
 
 ## Requisitos y arranque (solo entorno nuevo)
 
@@ -47,7 +47,7 @@ Verificar inventario, etiquetas, red y puertos según [HANDOFF](../../HANDOFF.md
 
 ### Swagger UI (G4)
 
-https://localhost:8443/api-docs/ sirve OpenAPI público 0.6.0 generado por build (22 rutas / 25 operaciones); excluye internos/serviceBearer, solo consulta sin Try it out/CDN/validador remoto. No habilitar en Cloud sin revisión. Dependency RFC: swagger-ui-dist@5.36.0 Apache-2.0, devDependency fijada, LICENSE/NOTICE y SCARF_ANALYTICS=false; audit high PASS en corte registrado. [RFC completo](https://github.com/caml07/FixIt/blob/6c5137a/infra/local/README.md).
+https://localhost:8443/api-docs/ sirve OpenAPI público generado por build (se filtran operaciones internas de la versión actual); excluye internos/serviceBearer, solo consulta sin Try it out/CDN/validador remoto. No habilitar en Cloud sin revisión. Dependency RFC: swagger-ui-dist@5.36.0 Apache-2.0, devDependency fijada, LICENSE/NOTICE y SCARF_ANALYTICS=false; audit high PASS en corte registrado. [RFC completo](https://github.com/caml07/FixIt/blob/6c5137a/infra/local/README.md).
 
 ### Perfil de recuperación y persistencia (G2/G3)
 

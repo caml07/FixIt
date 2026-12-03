@@ -1,16 +1,29 @@
-# FixIt · IT Help Desk
+# FixIt — IT Help Desk
 
-FixIt es un piloto académico de soporte informático para Keiser University LAC. Reporter registra incidencias, Support Agent las reclama y resuelve, y Admin gestiona cuentas y reasignaciones. Cada ticket tiene actividad auditable y conversación privada. El piloto utiliza datos sintéticos.
+Piloto académico de Keiser University Latin American Campus. Una aplicación web responsive para reportar, asignar y resolver incidencias IT, con actividad auditable y chat privado. Datos sintéticos; no es un servicio institucional ni un sistema de producción.
 
-Consulta el [tablero de estado y gates](docs/011.Gates.md) para saber qué contrato está publicado, dónde está el código, qué se verificó y qué decisiones siguen abiertas.
+**Entrega académica (diciembre 2026):** candidato integrado REST 0.7.0, desplegado en AWS y verificado el 2 de diciembre (Managua). El código en Git no implica que la infraestructura siga activa; el acceso público temporal cambia al reiniciar y el teardown tiene fecha de expiración. Consulta el [checkpoint de Cloud](docs/025.Cloud-Final-Checkpoint.md) y el [tablero de gates](docs/011.Gates.md) para resultados y pendientes. No se declara aprobación conjunta ni disponibilidad de producción.
 
-## Documentación y arranque
+## Empieza aquí
 
-- [Índice](docs/000.INDEX.md), [requisitos](docs/002.Requirements.md) y [arquitectura integrada](docs/003.Architecture.md).
-- [OpenAPI](docs/openapi.json), [contratos G1](docs/010.G1-Contracts.md) y [modelo PostgreSQL y migraciones](docs/database/README.md).
-- [Flujos de UI](docs/021.UI-Flows.md) y [brief visual](.impeccable/surfaces/fixit-workspace.md).
-- [Integración local reproducible](infra/local/README.md) y [evidencia de la ejecución](docs/019.Local-Verification.md).
-- [Flujo Git y CI](docs/016.CI-Team-Workflow.md) y [reglas para agentes](AGENTS.md).
-- [Handoff AWS para Eduardo](docs/024.Cloud-Deployment-Handoff-Eduardo.md) · release publicado, bloqueo de red y recuperación. [Diseño del demo](docs/023.Temporary-AWS-Demo.md).
+| Necesidad | Documento |
+| --- | --- |
+| Ejecutar, verificar, recuperar o apagar | [Runbook operativo](RUNBOOK.md) |
+| Entender el producto y sus permisos | [Guía web](docs/026.Web-Guide.md), [requisitos](docs/002.Requirements.md) |
+| Comprender servicios y datos | [Arquitectura integrada](docs/003.Architecture.md), [modelo PostgreSQL](docs/database/README.md) |
+| Revisar contratos | [OpenAPI 0.7.0](docs/openapi.json), [G1 / Socket.IO / eventos](docs/010.G1-Contracts.md) |
+| Revisar AWS | [Arquitectura Cloud](docs/004.Cloud.md), [operación AWS](infra/cloud/README.md), [diagrama](docs/diagrams/fixit-aws-final.svg) |
+| Preparar entrega académica | [Checkpoint final A–G](docs/025.Cloud-Final-Checkpoint.md), [rúbrica histórica](docs/017.Cloud-Evaluation.md) |
+| Desarrollar y validar | [CI y colaboración](docs/016.CI-Team-Workflow.md), [reglas](AGENTS.md), [índice completo](docs/000.INDEX.md) |
 
-La [especificación original de Valeria](docs/references/FixIt_Project_Specification.pdf), la [adaptación a tres cursos](docs/references/FixIt_Adapting_Cloud_and_Software_Engineering_II_2026-11-10.pdf) y la [hoja Contract-First de COP3851](docs/references/COP3851_Capstone_2026-11-11.md) se conservan como fuentes académicas. La portada de la propuesta original identifica la cuenta de Yaderling.
+## Stack
+
+React, TypeScript, Vite, React Router y Socket.IO; Node.js/Express para Auth, Tickets y Chat; PostgreSQL 17 con Prisma para Auth y SQL parametrizado para Tickets; MongoDB y NATS JetStream para chat/eventos; NGINX como frontera HTTPS/WSS. Local: Podman y filesystem privado. Cloud: ECS Fargate, RDS privado, EBS cifrado, S3 privado, ECR, CloudFormation y CloudWatch.
+
+## Arranque local
+
+Node 24.22.3+, npm, Podman, OpenSSL y curl. Desde un checkout limpio, sigue la [guía de integración local](infra/local/README.md) para construir imágenes y crear un perfil nuevo. No uses el arranque sobre volúmenes existentes. Para revisar solo la UI, usa el [preview sintético](apps/web/README.md#synthetic-preview).
+
+## Alcance y evaluación
+
+[Fuentes académicas](docs/references/FixIt_Project_Specification.pdf), [adaptación a tres cursos](docs/references/FixIt_Adapting_Cloud_and_Software_Engineering_II_2026-11-10.pdf), [hoja COP3851](docs/references/COP3851_Capstone_2026-11-11.md). Las evidencias están fijadas a cortes Git y entornos específicos. Ningún PASS histórico sustituye la validación de la revisión actual. Nunca publicar datos, credenciales ni secretos de la demo.
