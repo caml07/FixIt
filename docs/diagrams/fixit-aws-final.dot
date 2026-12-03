@@ -1,0 +1,52 @@
+digraph FixIt {
+ graph [rankdir=TB, bgcolor="white", pad=.25, nodesep=.32, ranksep=.55, fontname="Arial", labelloc=t, label="FixIt | AWS deployment — December 2, 2026"];
+ node [shape=box, style="rounded,filled", color="#52667A", fillcolor="#F2F5F8", fontname="Arial", fontsize=11, margin=".15,.10"];
+ edge [color="#64748B", fontname="Arial", fontsize=9, arrowsize=.65];
+ browser [label="Browser / PWA"];
+ tunnel [label="Cloudflare Quick Tunnel\nHTTPS / WSS", fillcolor="#FFF0DC"];
+ browser -> tunnel;
+ subgraph cluster_vpc {
+ label="AWS us-east-1 | VPC 10.20.0.0/16"; color="#C37A28"; style="rounded"; penwidth=2;
+ subgraph cluster_public {
+ label="Public subnets | 10.20.1.0/24 (AZ a), 10.20.2.0/24 (AZ b)"; color="#D6A65D"; style="rounded";
+ igw [label="Internet Gateway"];
+ nat [label="NAT Gateway + EIP"];
+ alb [label="ALB\nProvisioned; not live app ingress"];
+ {rank=same; igw; nat; alb}
+ nat -> igw;
+ }
+ subgraph cluster_app {
+ label="Private app subnet 10.20.10.0/24 | Fargate · no public IP"; color="#168A62"; style="rounded"; penwidth=1.5;
+ edgegw [label="Edge\nNGINX + React + cloudflared", fillcolor="#E4F4EC"];
+ auth [label="Auth :3001"];
+ tickets [label="Tickets :3002"];
+ chat [label="Chat :4000"];
+ {rank=same; auth; tickets; chat}
+ mongo [label="MongoDB TLS :27017\nEncrypted EBS 5 GiB",fillcolor="#E6EEFC"];
+ nats [label="NATS JetStream TLS :4222\nEncrypted EBS 5 GiB",fillcolor="#E6EEFC"];
+ dns [label="Cloud Map\nfixit.internal",shape=note];
+ {rank=same; nats; mongo; dns}
+ edgegw -> {auth tickets chat};
+ tickets -> nats;
+ nats -> chat;
+ chat -> mongo;
+ tickets -> auth [constraint=false];
+ chat -> auth [constraint=false];
+ chat -> tickets [constraint=false];
+ dns -> edgegw [style=dotted, arrowhead=none, constraint=false];
+ }
+ subgraph cluster_data {
+ label="Isolated data subnets | 10.20.20.0/24, 10.20.21.0/24"; color="#5277B8"; style="rounded";
+ pg [label="RDS PostgreSQL 17.12\nPrivate, encrypted, Single-AZ\ndb.t4g.micro · gp3 20 GiB",fillcolor="#E6EEFC"];
+ }
+ auth -> pg [label="5432"];
+ tickets -> pg [label="5432"];
+ edgegw -> nat [label="outbound",constraint=false];
+ alb -> edgegw [style=dashed,label="health target"];
+ }
+ tunnel -> edgegw [label="outbound tunnel via NAT",dir=both];
+ s3 [label="S3 private\nAttachments + release archive",fillcolor="#FFF0DC"];
+ regional [label="AWS regional services\nECR · Secrets Manager · CloudWatch",fillcolor="#FFF0DC"];
+ tickets -> s3;
+ nat -> regional [style=dashed];
+}

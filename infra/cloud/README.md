@@ -1,5 +1,7 @@
 # Temporary FixIt AWS demo
 
+**Current deployment (Dec 2):** use [DEFENSE-RUNBOOK](DEFENSE-RUNBOOK.md), [FINAL-CLOUD-EVIDENCE](FINAL-CLOUD-EVIDENCE.md) and [025](../../docs/025.Cloud-Final-Checkpoint.md). The legacy CloudFront workflow below is historical and must not be rerun against the current runtime.
+
 Start with the [deployment handoff to Eduardo](../../docs/024.Cloud-Deployment-Handoff-Eduardo.md)
 for the published release, current Cloud Map and Route 53 failures, and
 the exact recovery sequence. Publishing is already complete for the pinned release.
