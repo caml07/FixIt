@@ -1,5 +1,9 @@
 # Temporary FixIt AWS demo
 
+Start with the [deployment handoff to Eduardo](../../docs/024.Cloud-Deployment-Handoff-Eduardo.md)
+for the published release, current Cloud Map and Route 53 failures, and
+the exact recovery sequence. Publishing is already complete for the pinned release.
+
 Run these commands only after the team approves the release commit, AWS
 changes, and cost. The deadline is **Friday, December 4, 2026, at 12:00 p.m.
 America/Managua (18:00 UTC)**. The schedule starts deletion at that time.
@@ -268,6 +272,9 @@ alone.
 ## Deploy and verify
 
 ### Finish the pinned release in GitHub Actions
+
+Historical publishing procedure for this release. The handoff records the
+successful run and the resume command that reuses its outputs.
 
 The publisher builds from `8956adb2a33b503dca4056ed432c1d6abe497243` and
 reuses existing immutable tags with that SHA. The workflow checkout can

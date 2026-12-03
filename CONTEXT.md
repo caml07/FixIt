@@ -14,6 +14,7 @@ FixIt es un piloto académico de soporte IT para Keiser University LAC. Las cuen
 | Entender la integración local | [Arquitectura](docs/003.Architecture.md), [handoff](HANDOFF.md) y [runbook](infra/local/README.md) |
 | Preparar una revisión o reproducir CI | [Flujo de equipo y CI](docs/016.CI-Team-Workflow.md) y [plan de entrega](docs/005.Delivery.md) |
 | Consultar diseño o evidencia de Cloud | [Diseño Cloud](docs/004.Cloud.md), [evaluación académica](docs/017.Cloud-Evaluation.md) y [registro Foundation](infra/cloudformation/DEPLOYMENT-2026-11-23.md) |
+| Retomar el despliegue temporal en AWS | [Handoff de Eduardo](docs/024.Cloud-Deployment-Handoff-Eduardo.md) |
 
 ## Historial
 
