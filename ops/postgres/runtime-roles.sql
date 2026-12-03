@@ -33,6 +33,8 @@ END
 $$;
 
 GRANT USAGE ON SCHEMA auth TO fixit_auth_runtime;
+REVOKE ALL ON FUNCTION auth.change_account_role(uuid,uuid,text,text) FROM PUBLIC, fixit_tickets_runtime;
+GRANT EXECUTE ON FUNCTION auth.change_account_role(uuid,uuid,text,text) TO fixit_auth_runtime;
 GRANT SELECT, INSERT ON auth.users, auth.sessions, auth.account_audit TO fixit_auth_runtime;
 GRANT UPDATE (account_status, password_hash, temporary_expires_at, updated_at) ON auth.users TO fixit_auth_runtime;
 GRANT UPDATE (last_seen_at, revoked_at) ON auth.sessions TO fixit_auth_runtime;

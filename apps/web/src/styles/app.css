@@ -773,7 +773,7 @@
   color: var(--ink);
   font-size: 0.9375rem;
 }
-.account-menu-user span {
+.account-menu-user > span:not(.role-label) {
   color: var(--muted);
   font-size: 0.8125rem;
 }
@@ -2209,22 +2209,26 @@ a.ticket-title-link:hover .ticket-subject {
   color: #4b5e51;
   font-size: 0.75rem;
 }
+.user-role-mobile,
+.account-mobile-role {
+  display: none;
+}
 .role-label {
   display: inline-flex;
   width: fit-content;
   padding: 5px 7px;
-  color: #647367;
+  color: #47584c;
   background: #f0f2ed;
   border-radius: 5px;
   font-size: 0.75rem;
   font-weight: 800;
 }
 .role-support-agent {
-  color: #4c6c50;
+  color: #345c3a;
   background: #edf3e9;
 }
 .role-admin {
-  color: #665b80;
+  color: #55456d;
   background: #f1eef6;
 }
 .account-status {
@@ -2459,7 +2463,11 @@ a.ticket-title-link:hover .ticket-subject {
   .account-trigger-icon {
     display: none;
   }
+  .account-mobile-role {
+    display: inline-flex;
+  }
   .account-trigger {
+    gap: 5px;
     padding: 2px;
   }
   .preview-notice {
@@ -3042,8 +3050,12 @@ a.ticket-title-link:hover .ticket-subject {
   .users-table td {
     display: block;
   }
-  .users-table thead {
+  .users-table thead,
+  .users-table td:nth-child(2) {
     display: none;
+  }
+  .user-role-mobile {
+    display: inline-flex;
   }
   .users-table tr {
     padding: 14px;

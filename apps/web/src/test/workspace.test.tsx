@@ -1,13 +1,31 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PriorityBadge, StatusBadge } from "../components/Badges";
+import { PriorityBadge, RoleBadge, StatusBadge } from "../components/Badges";
 import { TicketTable } from "../components/TicketTable";
 import { defaultPathForRole } from "../lib/auth";
 import { seedTickets } from "../lib/fixtures";
 
 afterEach(cleanup);
 describe("role routes and ticket presentation", () => {
+  it("labels each account role in full and compact layouts", () => {
+    render(
+      <>
+        <RoleBadge accountRole="REPORTER" />
+        <RoleBadge accountRole="SUPPORT_AGENT" />
+        <RoleBadge accountRole="ADMIN" />
+        <RoleBadge accountRole="SUPPORT_AGENT" compact />
+      </>,
+    );
+    expect(screen.getByText("Reporter").classList.contains("role-reporter")).toBe(true);
+    expect(
+      screen.getByText("Support agent").classList.contains("role-support-agent"),
+    ).toBe(true);
+    expect(screen.getByText("Administrator").classList.contains("role-admin")).toBe(
+      true,
+    );
+    expect(screen.getByText("Agent").getAttribute("title")).toBe("Support agent");
+  });
   it("uses a separate home for each role", () => {
     expect(defaultPathForRole("REPORTER")).toBe("/requests");
     expect(defaultPathForRole("SUPPORT_AGENT")).toBe("/inbox");

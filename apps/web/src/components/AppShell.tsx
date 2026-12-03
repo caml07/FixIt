@@ -17,6 +17,7 @@ import { previewAuth } from "../lib/auth";
 import { isPreviewTickets } from "../lib/tickets";
 import type { Role } from "../lib/types";
 import { Avatar } from "./Avatar";
+import { RoleBadge, roleLabels } from "./Badges";
 
 const navByRole: Record<Role, { label: string; to: string; icon: typeof Inbox }[]> = {
   REPORTER: [
@@ -28,12 +29,6 @@ const navByRole: Record<Role, { label: string; to: string; icon: typeof Inbox }[
     { label: "All tickets", to: "/all-tickets", icon: ClipboardList },
     { label: "User management", to: "/users", icon: Users },
   ],
-};
-
-const roleLabels: Record<Role, string> = {
-  REPORTER: "Reporter",
-  SUPPORT_AGENT: "Support agent",
-  ADMIN: "Administrator",
 };
 
 function pageTitle(pathname: string): string {
@@ -158,13 +153,17 @@ export function AppShell() {
               <button
                 className="account-trigger"
                 aria-expanded={accountOpen}
+                aria-label={`Account: ${user.displayName}, ${roleLabels[user.role]}`}
                 onClick={() => setAccountOpen((current) => !current)}
                 type="button"
               >
                 <Avatar name={user.displayName} size="small" tone="forest" />
                 <span className="account-trigger-copy">
                   <strong>{user.displayName}</strong>
-                  <small>{roleLabels[user.role]}</small>
+                  <RoleBadge accountRole={user.role} />
+                </span>
+                <span className="account-mobile-role">
+                  <RoleBadge accountRole={user.role} compact />
                 </span>
                 <Settings2 size={16} className="account-trigger-icon" />
               </button>
@@ -173,6 +172,7 @@ export function AppShell() {
                   <div className="account-menu-user">
                     <strong>{user.displayName}</strong>
                     <span>{user.email}</span>
+                    <RoleBadge accountRole={user.role} />
                   </div>
                   {!previewAuth && (
                     <button

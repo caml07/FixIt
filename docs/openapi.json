@@ -2,8 +2,8 @@
   "openapi": "3.1.1",
   "info": {
     "title": "FixIt API — Contract-First",
-    "version": "0.6.0",
-    "description": "Propuesta 0.6.0 en local-integration: confirmacion obligatoria de password en activacion, cambio personal para cuentas ACTIVE y auditoria PASSWORD_CHANGED mediante migracion aditiva. Pendiente revision tecnica de Rina y equipo. Conserva contratos de Tickets, Chat e interfaces internas de 0.5.0. El proxy solo publica /api/v1 y /health; /internal/v1 es exclusivo de la red interna."
+    "version": "0.7.0",
+    "description": "0.7.0: añade cambio administrativo de rol REPORTER/SUPPORT_AGENT, con rol previo esperado, revocación y auditoría. Conserva las operaciones 0.6.0. Pendiente ratificación de equipo."
   },
   "servers": [
     {
@@ -3888,6 +3888,146 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}/role": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Cambiar rol de una cuenta individual",
+        "operationId": "post__api_v1_admin_users__userId__role",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "ID de cuenta individual"
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token asociado a sesion FULL, mas Origin permitido"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Rol actualizado, sesiones revocadas y auditado; mismo rol actual es no-op."
+          },
+          "401": {
+            "description": "Sesion ausente, expirada o revocada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Solo Admin FULL; cuenta objetivo protegida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Cuenta inexistente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Rol previo distinto, cuenta deshabilitada o agente con tickets activos asignados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de solicitudes administrativas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependencia critica no disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload o identificador inválido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "x-roles": [
+          "ADMIN"
+        ],
+        "description": "Admin FULL con CSRF. Solo REPORTER y SUPPORT_AGENT, cuenta no deshabilitada. expectedRole evita sobrescribir cambios concurrentes. Reasignar tickets ASSIGNED/IN_PROGRESS antes de degradar un agente. Conserva contraseña, identidad e historial; revoca sesiones y audita ROLE_CHANGED en la misma transacción. La carrera de autorización previa de C-04 sigue vigente.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "expectedRole",
+                  "role"
+                ],
+                "properties": {
+                  "expectedRole": {
+                    "type": "string",
+                    "enum": [
+                      "REPORTER",
+                      "SUPPORT_AGENT"
+                    ]
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "REPORTER",
+                      "SUPPORT_AGENT"
+                    ]
+                  }
                 }
               }
             }

@@ -3,17 +3,13 @@ import { type FormEvent, useState } from "react";
 import { useAuth, useToast } from "../app/providers";
 import { ApiErrorState } from "../components/ApiErrorState";
 import { Avatar } from "../components/Avatar";
+import { RoleBadge, roleLabels } from "../components/Badges";
 import { PageHeader } from "../components/PageHeader";
 import { PasswordField } from "../components/PasswordField";
 import { useMountEffect } from "../hooks/useMountEffect";
 import { type Account, type AccountAction, adminApi } from "../lib/admin";
 import { ApiError } from "../lib/api";
 
-const roleLabels = {
-  REPORTER: "Reporter",
-  SUPPORT_AGENT: "Support agent",
-  ADMIN: "Administrator",
-};
 const statusLabels = {
   ACTIVE: "Active",
   PENDING_PASSWORD_CHANGE: "Pending password change",
@@ -23,8 +19,9 @@ const actionLabels = {
   "reset-password": "Reset password",
   disable: "Disable",
   reactivate: "Reactivate",
+  "change-role": "Change role",
 };
-type Confirmation = { account: Account; action: AccountAction };
+type Confirmation = { account: Account; action: AccountAction | "change-role" };
 
 export function RealUsersPage() {
   const { expireSession } = useAuth();
@@ -108,9 +105,18 @@ export function RealUsersPage() {
     setBusy(true);
     setActionError(null);
     try {
-      const result = await adminApi.change(account.userId, action);
-      if (result?.temporaryPassword)
-        setIssued({ email: account.email, value: result.temporaryPassword });
+      if (action === "change-role") {
+        if (account.role === "ADMIN") return;
+        await adminApi.changeRole(
+          account.userId,
+          account.role,
+          account.role === "REPORTER" ? "SUPPORT_AGENT" : "REPORTER",
+        );
+      } else {
+        const result = await adminApi.change(account.userId, action);
+        if (result?.temporaryPassword)
+          setIssued({ email: account.email, value: result.temporaryPassword });
+      }
       setConfirmation(null);
       showToast("Account updated.", "success");
       await refresh();
@@ -246,9 +252,11 @@ export function RealUsersPage() {
                 {actionLabels[confirmation.action]} — {confirmation.account.displayName}
               </h2>
               <p>
-                {confirmation.action === "disable"
-                  ? "This revokes active sessions and prevents sign-in."
-                  : "This issues a new temporary password and revokes existing sessions."}
+                {confirmation.action === "change-role"
+                  ? `Change ${roleLabels[confirmation.account.role]} to ${confirmation.account.role === "REPORTER" ? "Support agent" : "Reporter"}. This signs the user out of all devices. Active assigned tickets must be reassigned first.`
+                  : confirmation.action === "disable"
+                    ? "This revokes active sessions and prevents sign-in."
+                    : "This issues a new temporary password and revokes existing sessions."}
               </p>
             </div>
           </div>
@@ -328,6 +336,9 @@ export function RealUsersPage() {
                         <Avatar name={user.displayName} size="medium" />
                         <span>
                           <strong>{user.displayName}</strong>
+                          <span className="user-role-mobile">
+                            <RoleBadge accountRole={user.role} />
+                          </span>
                           <small>
                             {user.role === "ADMIN" ? "Protected account" : user.email}
                           </small>
@@ -335,11 +346,7 @@ export function RealUsersPage() {
                       </div>
                     </td>
                     <td>
-                      <span
-                        className={`role-label role-${user.role.toLowerCase().replaceAll("_", "-")}`}
-                      >
-                        {roleLabels[user.role]}
-                      </span>
+                      <RoleBadge accountRole={user.role} />
                     </td>
                     <td>{user.email}</td>
                     <td>
@@ -357,7 +364,7 @@ export function RealUsersPage() {
                         ) : (
                           (user.accountStatus === "DISABLED"
                             ? (["reactivate"] as const)
-                            : (["reset-password", "disable"] as const)
+                            : (["change-role", "reset-password", "disable"] as const)
                           ).map((action) => (
                             <button
                               key={action}
