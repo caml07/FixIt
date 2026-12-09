@@ -1,0 +1,174 @@
+{
+  "source": "Authenticated local AWS CLI; authorized manual residual teardown and post-cleanup API inventory; sanitized for public repository",
+  "captured_utc": "2026-12-09T23:08:29.991428+00:00",
+  "cleanup_started_utc": "2026-12-09T23:03:34.581452+00:00",
+  "cleanup_operations_completed_utc": "2026-12-09T23:07:25.098375+00:00",
+  "cloudformation_deleted_stacks": [
+    {
+      "name": "fixit-demo-expiry",
+      "status": "DELETE_COMPLETE",
+      "deletionTime": "2026-12-09T23:03:34.201000+00:00"
+    },
+    {
+      "name": "fixit-foundation",
+      "status": "DELETE_COMPLETE",
+      "deletionTime": "2026-12-09T23:03:37.251000+00:00"
+    }
+  ],
+  "s3_deleted": [
+    {
+      "bucket_purpose": "attachments",
+      "versions_deleted": 15,
+      "uploads_aborted": 0
+    },
+    {
+      "bucket_purpose": "release",
+      "versions_deleted": 51,
+      "uploads_aborted": 0
+    }
+  ],
+  "ecr_deleted": [
+    {
+      "repository_purpose": "auth",
+      "images": 12,
+      "sum_image_size_bytes": 1804645486
+    },
+    {
+      "repository_purpose": "chat",
+      "images": 9,
+      "sum_image_size_bytes": 1015491844
+    },
+    {
+      "repository_purpose": "edge",
+      "images": 6,
+      "sum_image_size_bytes": 118765522
+    },
+    {
+      "repository_purpose": "tickets",
+      "images": 3,
+      "sum_image_size_bytes": 177345869
+    }
+  ],
+  "rds_snapshot_deleted": true,
+  "cloudwatch_log_groups_deleted": 9,
+  "acm_failed_validation_certificate_deleted": true,
+  "manual_iam_roles_deleted": 3,
+  "manual_iam_managed_policies_deleted": 7,
+  "inventory_us_east_1": {
+    "active_stacks": 0,
+    "clusters": 0,
+    "active_task_definitions": 0,
+    "inactive_task_definitions": 0,
+    "repositories": 0,
+    "buckets": 0,
+    "rds_instances": 0,
+    "rds_snapshots": 0,
+    "rds_automated_backups": 0,
+    "rds_clusters": 0,
+    "logs": 0,
+    "state_machines": 0,
+    "schedules": 0,
+    "iam_roles": 0,
+    "iam_policies": 0,
+    "acm": 0,
+    "ec2": 0,
+    "ebs_volumes": 0,
+    "ebs_snapshots": 0,
+    "nondefault_vpcs": 0,
+    "nat": 0,
+    "load_balancers": 0,
+    "cloud_map": 0,
+    "secrets": 0,
+    "route53_zones": 0,
+    "elastic_ips": 0,
+    "default_schedule_group_preserved": true,
+    "ecs_cluster_status_exact_lookup": "INACTIVE",
+    "ecs_cluster_running_tasks": 0,
+    "ecs_cluster_pending_tasks": 0,
+    "ecs_cluster_active_services": 0,
+    "ecs_task_definition_revisions_delete_in_progress": 23,
+    "other_ec2_alarm_preserved": true,
+    "separate_s3_lab_iam_group_preserved": true
+  },
+  "regional_tag_and_stack_checks": {
+    "ap-south-1": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "eu-north-1": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "eu-west-3": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "eu-west-2": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "eu-west-1": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "ap-northeast-3": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "ap-northeast-2": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "ap-northeast-1": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "ca-central-1": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "sa-east-1": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "ap-southeast-1": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "ap-southeast-2": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "eu-central-1": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "us-east-1": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 23
+    },
+    "us-east-2": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "us-west-1": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    },
+    "us-west-2": {
+      "active_fixit_stacks": 0,
+      "project_tagged_records": 0
+    }
+  },
+  "tagged_record_detail_us_east_1": {
+    "inactive_ecs_cluster": 1,
+    "ecs_task_definition_revisions": 22
+  },
+  "guardrail_note": "First pass stopped because ACM list status differed from detailed status. Exact project ownership tag, domain and absence of consumers were verified before retry; detailed status VALIDATION_TIMED_OUT.",
+  "limitations": [
+    "The 23 ECS task definition revisions remain DELETE_IN_PROGRESS; deletion requested and accepted, not certified physically complete.",
+    "All enabled regions checked for FixIt stack-name prefix and Project=FixIt tag; detailed service inventory limited to us-east-1 and account-wide services. Untagged resources outside us-east-1 are not comprehensively inventoried.",
+    "Billing/Cost Explorer not queried; historical charges and delayed reporting not ruled out.",
+    "S3 and RDS backup copies in AWS were deleted; local evidence preserved, not a new data backup."
+  ]
+}
