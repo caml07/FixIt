@@ -57,6 +57,8 @@ Requiere snapshots.json y receipts originales, snapshots completados/propietario
 
 ## 5. Teardown definitivo
 
+**Actualización 9 dic 2026:** el runtime programado se eliminó el 4 dic (Step Functions `SUCCEEDED` a las 12:18:46 Managua). No ejecutar los procedimientos de arranque/pausa anteriores: el entorno temporal ya expiró. [Acta y evidencia de auditoría](../../docs/027.Cloud-Teardown-Audit.md) identifica los recursos retenidos y los pendientes de limpieza.
+
 Scheduler fixit-demo/fixit-demo-expiry confirmado ENABLED para 4 dic 2026 a las 12:00 America/Managua (18:00 UTC); inicia Step Functions de eliminación de runtime. No implica que todos los recursos se hayan eliminado instantáneamente ni que el costo sea cero. Exportar evidencias y respaldos autorizados antes. Revisar ejecución, stacks, tasks, NAT/EIP, ALB y RDS; comprobar residuos exclusivos de FixIt: foundation, ECR, versiones/markers S3, snapshots RDS/EBS, logs, ACM pendiente, task definitions de diagnóstico y permisos temporales/expiry. No eliminar recursos compartidos o de laboratorios ajenos. La eliminación residual no está automatizada/verificada; solicitar autorización y revisar dependencias antes de ejecutar. Confirmar inventario y facturación con latencia tras cierre.
 
 ## 6. Mapa de archivos y revisión

@@ -1,0 +1,218 @@
+{
+  "source": "Authenticated local AWS CLI; read-only API queries; public projection with account IDs, ARNs, physical IDs, object keys and user data omitted",
+  "region": "us-east-1",
+  "initial_capture_utc": "2026-12-09T22:50:49+00:00",
+  "follow_up_capture_date": "2026-12-09",
+  "scheduler": {
+    "State": "ENABLED",
+    "ScheduleExpression": "at(2026-12-04T18:00:00)",
+    "ScheduleExpressionTimezone": "UTC"
+  },
+  "step_functions_execution": {
+    "status": "SUCCEEDED",
+    "startDate": "2026-12-04T12:00:32.068000-06:00",
+    "stopDate": "2026-12-04T12:18:46.414000-06:00"
+  },
+  "step_functions_history_event_counts": {
+    "ExecutionStarted": 1,
+    "PassStateEntered": 12,
+    "PassStateExited": 12,
+    "MapStateEntered": 1,
+    "MapStateStarted": 1,
+    "MapIterationStarted": 10,
+    "TaskStateEntered": 53,
+    "TaskScheduled": 73,
+    "TaskStarted": 73,
+    "TaskSucceeded": 43,
+    "TaskStateExited": 53,
+    "ChoiceStateEntered": 44,
+    "ChoiceStateExited": 44,
+    "WaitStateEntered": 33,
+    "WaitStateExited": 33,
+    "TaskFailed": 30,
+    "MapIterationSucceeded": 10,
+    "MapStateSucceeded": 1,
+    "MapStateExited": 1,
+    "SucceedStateEntered": 1,
+    "SucceedStateExited": 1,
+    "ExecutionSucceeded": 1
+  },
+  "step_functions_last_event": {
+    "type": "ExecutionSucceeded",
+    "timestamp": "2026-12-04T12:18:46.414000-06:00"
+  },
+  "cloudformation_stacks": [
+    {
+      "StackName": "fixit-demo-runtime",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-04T18:00:32.616000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-services",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-04T18:04:43.905000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-tasks",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-04T18:07:04.299000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-ingress",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-04T18:05:23.896000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-iam",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-04T18:07:44.572000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-ingress",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-03T03:56:33.795000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-postgres",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-04T18:08:24.555000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-secrets",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-04T18:16:56.571000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-logs",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-04T18:16:16.570000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-attachments",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-04T18:15:36.643000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-postgres",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-03T01:37:07.308000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-network",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-04T18:17:36.547000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-network",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-03T01:27:19.587000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-network",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-03T00:07:23.742000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-expiry",
+      "StackStatus": "UPDATE_COMPLETE",
+      "DeletionTime": null
+    },
+    {
+      "StackName": "fixit-demo-expiry",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-02T18:54:00.546000+00:00"
+    },
+    {
+      "StackName": "fixit-demo-expiry",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-12-02T18:32:26.925000+00:00"
+    },
+    {
+      "StackName": "fixit-session",
+      "StackStatus": "DELETE_COMPLETE",
+      "DeletionTime": "2026-11-27T04:20:15.060000+00:00"
+    },
+    {
+      "StackName": "fixit-foundation",
+      "StackStatus": "CREATE_COMPLETE",
+      "DeletionTime": null
+    }
+  ],
+  "current_inventory": {
+    "ecs_clusters": 1,
+    "ecs_cluster": {
+      "status": "ACTIVE",
+      "runningTasksCount": 0,
+      "pendingTasksCount": 0,
+      "activeServicesCount": 0
+    },
+    "ecs_service_count": 0,
+    "ecs_running_task_count": 0,
+    "rds_instances": 0,
+    "rds_snapshots": [
+      {
+        "status": "available"
+      }
+    ],
+    "s3_buckets": 2,
+    "ecr_repositories": 4,
+    "cloudwatch_log_groups": [
+      {
+        "name": "/aws/rds/instance/fixit-demo-postgres/postgresql",
+        "storedBytes": 0
+      },
+      {
+        "name": "/fixit/demo/auth",
+        "storedBytes": 0
+      },
+      {
+        "name": "/fixit/demo/chat",
+        "storedBytes": 0
+      },
+      {
+        "name": "/fixit/demo/db-admin",
+        "storedBytes": 0
+      },
+      {
+        "name": "/fixit/demo/edge",
+        "storedBytes": 0
+      },
+      {
+        "name": "/fixit/demo/migration",
+        "storedBytes": 0
+      },
+      {
+        "name": "/fixit/demo/mongo",
+        "storedBytes": 0
+      },
+      {
+        "name": "/fixit/demo/nats",
+        "storedBytes": 0
+      },
+      {
+        "name": "/fixit/demo/tickets",
+        "storedBytes": 0
+      }
+    ],
+    "ec2_instance_states": [],
+    "nat_gateway_states": [],
+    "allocated_elastic_ips": 0,
+    "elbv2_load_balancers": 0,
+    "ebs_volumes": 0,
+    "owned_ebs_snapshots": 0,
+    "cloud_map_namespaces": 0,
+    "secrets_including_planned_deletion": 0,
+    "cloudwatch_metric_alarms": [
+      "EC2NetwokIn"
+    ],
+    "acm_certificate_states": [
+      "FAILED"
+    ]
+  },
+  "limitations": [
+    "Only us-east-1 audited; S3 bucket list is account-wide.",
+    "Billing/Cost Explorer not checked.",
+    "No deletion performed in this audit.",
+    "Raw API responses kept privately outside Git."
+  ]
+}
